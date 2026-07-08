@@ -1,0 +1,163 @@
+{
+  "meta": {
+    "language": "English",
+    "dir": "ltr"
+  },
+  "nav": {
+    "home": "Home",
+    "about": "About",
+    "packages": "Packages",
+    "gallery": "Results",
+    "dashboard": "Dashboard",
+    "admin": "Admin",
+    "signin": "Sign in",
+    "signout": "Sign out",
+    "book": "Book a call"
+  },
+  "hero": {
+    "eyebrow": "Online life coaching from Cairo to wherever you are",
+    "title": "Build a life that feels lighter, sharper, and genuinely yours.",
+    "body": "I work with people who look functional from the outside but know they are running on pressure, old habits, and scattered focus. Together we turn goals into weekly systems: decisions, routines, nutrition anchors, movement, and honest reflection.",
+    "primary": "Choose your coaching path",
+    "secondary": "See client shifts",
+    "visualTitle": "Elevation map",
+    "visualNote": "Each line is a weekly check-in: clearer choices, steadier energy, better follow-through.",
+    "markers": ["Clarity", "Rhythm", "Confidence", "Follow-through"]
+  },
+  "about": {
+    "eyebrow": "Meet Malek",
+    "title": "A grounded coaching practice for real calendars, real families, and real pressure.",
+    "body": "Malek coaches from Egypt with a practical blend of behavior design, reflective conversation, training structure, and nutrition planning. Sessions are direct, warm, and specific: no performance theatre, no recycled advice, just the next honest move and the support to repeat it.",
+    "quote": "My job is not to make your life look impressive online. It is to help your actual Tuesday feel less chaotic and more chosen.",
+    "stats": {
+      "clients": "clients coached",
+      "experience": "years coaching",
+      "rating": "average rating"
+    }
+  },
+  "packages": {
+    "eyebrow": "Coaching packages",
+    "title": "Pick the level of support that matches the season you are in.",
+    "monthly": "per month",
+    "popular": "Most Popular",
+    "cta": "Start checkout",
+    "items": {
+      "foundation": {
+        "name": "Foundation",
+        "tagline": "For rebuilding structure without overwhelming your week.",
+        "features": ["Two 1:1 calls monthly", "Starter habit audit", "Simple nutrition targets", "Monthly progress review"]
+      },
+      "momentum": {
+        "name": "Momentum",
+        "tagline": "For consistent action, sharper accountability, and faster feedback.",
+        "features": ["Weekly 1:1 calls", "Custom training video playlist", "Nutrition plan updates", "WhatsApp check-ins", "Progress dashboard"]
+      },
+      "ascension": {
+        "name": "Ascension",
+        "tagline": "For a deep reset with close support across life, health, and work.",
+        "features": ["Two calls weekly", "Priority voice-note support", "Advanced habit design", "Family/workflow planning", "Full performance review"]
+      }
+    }
+  },
+  "gallery": {
+    "eyebrow": "Before and after",
+    "title": "Client transformations without the fake miracle language.",
+    "body": "These cards are designed to load approved client photos from Firebase Storage. Until Malek uploads real client media, the app shows calm placeholders with the same layout.",
+    "fallbackCaption": "Photos pending upload",
+    "before": "Before",
+    "after": "After"
+  },
+  "how": {
+    "eyebrow": "How it works",
+    "title": "A practical coaching rhythm.",
+    "items": [
+      {
+        "title": "Map the current week",
+        "body": "We start with what is actually happening: sleep, meals, work pressure, movement, family demands, and the promises you keep postponing."
+      },
+      {
+        "title": "Choose fewer commitments",
+        "body": "You leave each call with a small set of actions that are measurable enough to track and realistic enough to repeat."
+      },
+      {
+        "title": "Review without drama",
+        "body": "Progress is logged, reviewed, and adjusted. The goal is a stronger system, not guilt when life gets messy."
+      }
+    ]
+  },
+  "checkout": {
+    "eyebrow": "Checkout",
+    "title": "Reserve your package",
+    "body": "Payment processing is currently stubbed so the full checkout flow is ready before live providers are connected.",
+    "selected": "Selected package",
+    "method": "Payment method",
+    "notes": "Notes for Malek",
+    "notesPlaceholder": "Tell Malek what you want support with first.",
+    "submit": "Confirm reservation",
+    "success": "Reservation saved. Malek will confirm payment details manually.",
+    "methods": {
+      "instapay": "InstaPay",
+      "fawry": "Fawry",
+      "card": "Visa / Mastercard",
+      "paypal": "PayPal"
+    }
+  },
+  "auth": {
+    "title": "Client access",
+    "subtitle": "Sign in to view your coaching dashboard, videos, nutrition plan, and progress.",
+    "name": "Full name",
+    "email": "Email",
+    "password": "Password",
+    "login": "Log in",
+    "signup": "Create account",
+    "google": "Continue with Google",
+    "switchToSignup": "Need an account?",
+    "switchToLogin": "Already have an account?",
+    "configMissing": "Firebase config is missing. Add .env.local to enable live auth."
+  },
+  "dashboard": {
+    "title": "Client dashboard",
+    "subtitle": "Your current coaching tools in one place.",
+    "active": "Active subscription",
+    "inactive": "Subscription pending",
+    "videos": "Training videos",
+    "nutrition": "Nutrition plan",
+    "progress": "Progress tracking",
+    "weight": "Weight",
+    "energy": "Energy",
+    "reflection": "Reflection",
+    "save": "Save progress",
+    "saved": "Progress saved",
+    "locked": "Video library unlocks after your subscription is marked active.",
+    "planFallback": "Your nutrition plan will appear here once Malek assigns it."
+  },
+  "admin": {
+    "title": "Malek admin",
+    "subtitle": "Manage clients, transformations, training videos, and package copy.",
+    "guard": "Admin tools are available only to Malek's admin account.",
+    "clients": "Clients",
+    "gallery": "Upload transformation",
+    "videos": "Upload video",
+    "packages": "Edit package details",
+    "clientName": "Client name",
+    "duration": "Duration",
+    "package": "Package",
+    "category": "Category",
+    "caption": "Caption",
+    "before": "Before photo",
+    "after": "After photo",
+    "videoTitle": "Video title",
+    "videoFile": "Video file",
+    "save": "Save",
+    "uploading": "Uploading...",
+    "saved": "Saved to Firebase"
+  },
+  "footer": {
+    "tagline": "Online coaching from Egypt, built for honest progress worldwide.",
+    "contact": "Contact",
+    "whatsapp": "WhatsApp",
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "rights": "All rights reserved."
+  }
+}
