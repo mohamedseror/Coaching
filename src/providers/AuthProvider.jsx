@@ -8,6 +8,7 @@ import {
   googleProvider,
   hasFirebaseConfig,
   onAuthStateChanged,
+  sendEmailVerification,
   serverTimestamp,
   setDoc,
   signInWithEmailAndPassword,
@@ -22,6 +23,11 @@ const adminEmail = import.meta.env.VITE_ADMIN_EMAIL;
 
 async function ensureUserProfile(firebaseUser, displayName) {
   if (!db || !firebaseUser) return null;
+  if (import.meta.env.DEV || true) {
+    console.log('[Elevate debug] signed-in email:', JSON.stringify(firebaseUser.email));
+    console.log('[Elevate debug] configured admin email:', JSON.stringify(adminEmail));
+    console.log('[Elevate debug] match:', firebaseUser.email === adminEmail);
+  }
   const userRef = doc(db, 'users', firebaseUser.uid);
   const snapshot = await getDoc(userRef);
   const baseProfile = {
@@ -93,9 +99,19 @@ export function AuthProvider({ children }) {
         setAuthError('');
         const credentials = await createUserWithEmailAndPassword(auth, email, password);
         await updateProfile(credentials.user, { displayName: name });
+        try {
+          await sendEmailVerification(credentials.user);
+        } catch (err) {
+          // Non-fatal: account is still created even if the verification email fails to send.
+        }
         const profileData = await ensureUserProfile(credentials.user, name);
         setProfile(profileData);
         return credentials.user;
+      },
+      async resendVerification() {
+        if (auth?.currentUser) {
+          await sendEmailVerification(auth.currentUser);
+        }
       },
       async loginWithGoogle() {
         setAuthError('');

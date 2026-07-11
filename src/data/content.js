@@ -81,6 +81,14 @@ export const fallbackVideos = [
 
 export const paymentMethods = ['instapay', 'fawry', 'card', 'paypal'];
 
+// TODO: Malek — replace these placeholder values with your real payment details.
+export const paymentDetails = {
+  instapay: { label: 'InstaPay number', value: '01104273104' },
+  fawry: { label: 'Fawry code', value: '000000' },
+  card: { label: 'Card number', value: '0000 0000 0000 0000' },
+  paypal: { label: 'PayPal.me link', value: 'paypal.me/malekcoaching' }
+};
+
 export const contactInfo = {
   whatsappNumber: '+201149470271',
   whatsappLink: 'https://wa.me/201149470271',

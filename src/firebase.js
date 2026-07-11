@@ -6,6 +6,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   updateProfile,
   signOut
 } from 'firebase/auth';
@@ -31,6 +32,7 @@ import {
   ref,
   uploadBytesResumable
 } from 'firebase/storage';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -47,7 +49,15 @@ const app = hasFirebaseConfig ? initializeApp(firebaseConfig) : null;
 const auth = app ? getAuth(app) : null;
 const db = app ? getFirestore(app) : null;
 const storage = app ? getStorage(app) : null;
+const functions = app ? getFunctions(app) : null;
 const googleProvider = new GoogleAuthProvider();
+
+async function createPaymobPayment(payload) {
+  if (!functions) throw new Error('Firebase is not configured.');
+  const callable = httpsCallable(functions, 'createPaymobPayment');
+  const result = await callable(payload);
+  return result.data;
+}
 
 const ensureFirebase = () => {
   if (!app) {
@@ -59,6 +69,7 @@ export {
   addDoc,
   auth,
   collection,
+  createPaymobPayment,
   createUserWithEmailAndPassword,
   db,
   doc,
@@ -74,6 +85,7 @@ export {
   orderBy,
   query,
   ref,
+  sendEmailVerification,
   serverTimestamp,
   setDoc,
   signInWithEmailAndPassword,

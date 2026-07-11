@@ -25,13 +25,15 @@ import {
   UserRound,
   Utensils,
   Video,
-  WalletCards
+  WalletCards,
+  X
 } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
 import {
   addDoc,
   collection,
+  createPaymobPayment,
   db,
   doc,
   getDocs,
@@ -45,7 +47,7 @@ import {
   uploadBytesResumable,
   where
 } from './firebase';
-import { contactInfo, fallbackTransformations, fallbackVideos, packages, paymentMethods, stats } from './data/content.js';
+import { contactInfo, fallbackTransformations, fallbackVideos, packages, paymentDetails, paymentMethods, stats } from './data/content.js';
 import { useFirestoreCollection, useStorageUrl } from './hooks/useFirestoreCollection.js';
 
 const formatEgp = (value, language) =>
@@ -63,27 +65,22 @@ function App() {
   const [view, setView] = useState('home');
   const [selectedPackage, setSelectedPackage] = useState('momentum');
   const [authOpen, setAuthOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   const goTo = (target) => {
     if (target === 'dashboard' && !user) {
       setAuthOpen(true);
-      window.setTimeout(() => document.getElementById('auth')?.scrollIntoView({ behavior: 'smooth' }), 20);
       return;
     }
     setView(target);
-    setAuthOpen(false);
     if (target === 'home') window.setTimeout(() => document.getElementById('home')?.scrollIntoView({ behavior: 'smooth' }), 0);
   };
 
-  const openAuth = () => {
-    setAuthOpen(true);
-    window.setTimeout(() => document.getElementById('auth')?.scrollIntoView({ behavior: 'smooth' }), 20);
-  };
+  const openAuth = () => setAuthOpen(true);
 
   const startCheckout = (packageId) => {
     setSelectedPackage(packageId);
-    setView('checkout');
-    window.setTimeout(() => document.getElementById('checkout')?.scrollIntoView({ behavior: 'smooth' }), 0);
+    setCheckoutOpen(true);
   };
 
   return (
@@ -101,9 +98,9 @@ function App() {
       />
 
       {view === 'dashboard' ? (
-        <Dashboard t={t} language={language} />
+        <Dashboard t={t} language={language} onGo={goTo} />
       ) : view === 'admin' ? (
-        <AdminPanel t={t} language={language} />
+        <AdminPanel t={t} language={language} onGo={goTo} />
       ) : (
         <main>
           <Hero t={t} onCheckout={() => startCheckout('momentum')} />
@@ -111,13 +108,60 @@ function App() {
           <Packages t={t} language={language} onCheckout={startCheckout} />
           <Gallery t={t} />
           <HowItWorks t={t} />
-          <Checkout t={t} language={language} selectedPackage={selectedPackage} setSelectedPackage={setSelectedPackage} />
-          <AuthSection t={t} open={authOpen} setOpen={setAuthOpen} onDashboard={() => setView('dashboard')} />
         </main>
+      )}
+
+      {checkoutOpen && (
+        <Modal onClose={() => setCheckoutOpen(false)} labelledBy="checkout-title">
+          <Checkout
+            t={t}
+            language={language}
+            selectedPackage={selectedPackage}
+            setSelectedPackage={setSelectedPackage}
+            onClose={() => setCheckoutOpen(false)}
+          />
+        </Modal>
+      )}
+
+      {authOpen && !user && (
+        <Modal onClose={() => setAuthOpen(false)} labelledBy="auth-title">
+          <AuthSection t={t} setOpen={setAuthOpen} onDashboard={() => setView('dashboard')} />
+        </Modal>
       )}
 
       <Footer t={t} />
       <WhatsAppButton t={t} />
+    </div>
+  );
+}
+
+function Modal({ children, labelledBy, onClose }) {
+  useEffect(() => {
+    const handleKey = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = '';
+    };
+  }, [onClose]);
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button className="modal-close" type="button" onClick={onClose} aria-label="Close">
+          <X size={20} />
+        </button>
+        {children}
+      </div>
     </div>
   );
 }
@@ -222,19 +266,15 @@ function Hero({ t, onCheckout }) {
       </div>
 
       <div className="elevation-visual" aria-label={t('hero.visualTitle')}>
-        <div className="map-card">
-          <div className="topographic-lines" />
-          <div className="ascent-bars">
-            <span />
-            <span />
-            <span />
-            <span />
-          </div>
-          <div className="map-pin pin-one" />
-          <div className="map-pin pin-two" />
-          <div className="map-copy">
-            <p>{t('hero.visualTitle')}</p>
-            <strong>{t('hero.visualNote')}</strong>
+        <div className="feature-card">
+          <span className="feature-quote-mark">“</span>
+          <p className="feature-quote">{t('hero.pullQuote')}</p>
+          <div className="feature-attribution">
+            <span className="feature-line" />
+            <div>
+              <strong>{t('hero.pullName')}</strong>
+              <span>{t('hero.pullRole')}</span>
+            </div>
           </div>
         </div>
         <div className="marker-row">
@@ -257,6 +297,14 @@ function About({ t }) {
       <div className="about-grid">
         <div className="coach-card">
           <div className="portrait-frame">
+            <img
+              src="/coach-photo.jpg"
+              alt="Coach Malek"
+              onError={(event) => {
+                event.currentTarget.style.display = 'none';
+                event.currentTarget.nextSibling.style.display = 'block';
+              }}
+            />
             <span>Malek</span>
           </div>
           <blockquote>{t('about.quote')}</blockquote>
@@ -389,43 +437,88 @@ function HowItWorks({ t }) {
   );
 }
 
-function Checkout({ language, selectedPackage, setSelectedPackage, t }) {
+function Checkout({ language, onClose, selectedPackage, setSelectedPackage, t }) {
+  const { user } = useAuth();
   const [method, setMethod] = useState('instapay');
   const [notes, setNotes] = useState('');
+  const [name, setName] = useState('');
+  const [contact, setContact] = useState('');
   const [status, setStatus] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [iframeUrl, setIframeUrl] = useState('');
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
   const currentPackage = packages.find((pkg) => pkg.id === selectedPackage) || packages[1];
   const text = getPackageText(t, currentPackage.id);
 
   async function submitReservation(event) {
     event.preventDefault();
     setStatus('');
+    setPayError('');
+    let reservationId = null;
     if (db) {
-      await addDoc(collection(db, 'checkoutReservations'), {
+      const docRef = await addDoc(collection(db, 'checkoutReservations'), {
+        name,
+        contact,
+        userId: user?.uid || null,
         packageId: selectedPackage,
         paymentMethod: method,
         notes,
         status: 'pending',
         createdAt: serverTimestamp()
       });
+      reservationId = docRef.id;
     }
+
+    if (method === 'card') {
+      setPaying(true);
+      try {
+        const result = await createPaymobPayment({
+          amountEgp: currentPackage.price,
+          packageId: selectedPackage,
+          name,
+          email: contact.includes('@') ? contact : '',
+          phone: contact.includes('@') ? '' : contact,
+          reservationId
+        });
+        setIframeUrl(result.iframeUrl);
+        setSubmitted(true);
+      } catch (err) {
+        setPayError(t('checkout.cardError'));
+      } finally {
+        setPaying(false);
+      }
+      return;
+    }
+
     setStatus(t('checkout.success'));
+    setSubmitted(true);
   }
 
-  return (
-    <section id="checkout" className="section checkout-section">
-      <div className="checkout-panel">
-        <div>
-          <p className="eyebrow">{t('checkout.eyebrow')}</p>
-          <h2>{t('checkout.title')}</h2>
-          <p>{t('checkout.body')}</p>
-          <div className="checkout-summary">
-            <span>{t('checkout.selected')}</span>
-            <strong>
-              {text.name} · {formatEgp(currentPackage.price, language)}
-            </strong>
-          </div>
-        </div>
+  const whatsappMessage = encodeURIComponent(
+    `${t('checkout.whatsappPrefix')} ${name || ''} — ${text.name} (${formatEgp(currentPackage.price, language)}) — ${t(`checkout.methods.${method}`)}`
+  );
 
+  return (
+    <div className="checkout-panel modal-content">
+      <div>
+        <p className="eyebrow">{t('checkout.eyebrow')}</p>
+        <h2 id="checkout-title">{t('checkout.title')}</h2>
+        <p>{t('checkout.body')}</p>
+        <ol className="checkout-steps">
+          <li>{t('checkout.step1')}</li>
+          <li>{t('checkout.step2')}</li>
+          <li>{t('checkout.step3')}</li>
+        </ol>
+        <div className="checkout-summary">
+          <span>{t('checkout.selected')}</span>
+          <strong>
+            {text.name} · {formatEgp(currentPackage.price, language)}
+          </strong>
+        </div>
+      </div>
+
+      {!submitted ? (
         <form className="checkout-form" onSubmit={submitReservation}>
           <label>
             {t('checkout.selected')}
@@ -437,6 +530,14 @@ function Checkout({ language, selectedPackage, setSelectedPackage, t }) {
               ))}
             </select>
           </label>
+          <label>
+            {t('checkout.name')}
+            <input value={name} onChange={(event) => setName(event.target.value)} required />
+          </label>
+          <label>
+            {t('checkout.contact')}
+            <input value={contact} onChange={(event) => setContact(event.target.value)} placeholder={t('checkout.contactPlaceholder')} required />
+          </label>
           <fieldset>
             <legend>{t('checkout.method')}</legend>
             <div className="payment-grid">
@@ -447,23 +548,74 @@ function Checkout({ language, selectedPackage, setSelectedPackage, t }) {
                 </button>
               ))}
             </div>
+            {method === 'card' ? (
+              <p className="payment-detail-box card-note">{t('checkout.cardNote')}</p>
+            ) : (
+              paymentDetails[method] && (
+                <div className="payment-detail-box">
+                  <span>{t('checkout.sendTo')}</span>
+                  <strong>{paymentDetails[method].label}: {paymentDetails[method].value}</strong>
+                </div>
+              )
+            )}
           </fieldset>
           <label>
             {t('checkout.notes')}
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t('checkout.notesPlaceholder')} />
           </label>
-          <button className="primary-action" type="submit">
+          <button className="primary-action" type="submit" disabled={paying}>
             <Save size={18} />
-            {t('checkout.submit')}
+            {paying ? t('checkout.processing') : method === 'card' ? t('checkout.payNow') : t('checkout.submit')}
           </button>
-          {status && <p className="form-status">{status}</p>}
+          {payError && <p className="form-error">{payError}</p>}
         </form>
-      </div>
-    </section>
+      ) : method === 'card' && iframeUrl ? (
+        <div className="checkout-success">
+          <iframe src={iframeUrl} className="paymob-iframe" title="Paymob secure payment" />
+          <button className="switch-button" type="button" onClick={onClose}>
+            {t('checkout.close')}
+          </button>
+        </div>
+      ) : (
+        <div className="checkout-success">
+          <p className="form-status">{status}</p>
+          <a
+            className="primary-action whatsapp-cta"
+            href={`${contactInfo.whatsappLink}?text=${whatsappMessage}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <MessageCircle size={18} />
+            {t('checkout.whatsappCta')}
+          </a>
+          <button className="switch-button" type="button" onClick={onClose}>
+            {t('checkout.close')}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
-function AuthSection({ onDashboard, open, setOpen, t }) {
+const authErrorMap = {
+  'auth/invalid-credential': 'invalidCredential',
+  'auth/wrong-password': 'invalidCredential',
+  'auth/user-not-found': 'invalidCredential',
+  'auth/invalid-email': 'invalidEmail',
+  'auth/email-already-in-use': 'emailInUse',
+  'auth/weak-password': 'weakPassword',
+  'auth/too-many-requests': 'tooManyRequests',
+  'auth/unauthorized-domain': 'unauthorizedDomain',
+  'auth/popup-closed-by-user': 'popupClosed',
+  'auth/network-request-failed': 'network'
+};
+
+function friendlyAuthError(error, t) {
+  const key = authErrorMap[error?.code] || 'generic';
+  return t(`auth.errors.${key}`);
+}
+
+function AuthSection({ onDashboard, setOpen, t }) {
   const auth = useAuth();
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
@@ -484,7 +636,7 @@ function AuthSection({ onDashboard, open, setOpen, t }) {
       if (mode === 'login') await auth.login(form.email, form.password);
       else await auth.signup(form.name, form.email, form.password);
     } catch (err) {
-      setError(err.message);
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
     }
   }
 
@@ -494,58 +646,70 @@ function AuthSection({ onDashboard, open, setOpen, t }) {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
       await auth.loginWithGoogle();
     } catch (err) {
-      setError(err.message);
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
     }
   }
 
   return (
-    <section id="auth" className={`section auth-section ${open ? 'is-open' : ''}`}>
-      <div className="auth-panel">
-        <div>
-          <p className="eyebrow">{t('nav.signin')}</p>
-          <h2>{t('auth.title')}</h2>
-          <p>{t('auth.subtitle')}</p>
-          {!hasFirebaseConfig && <p className="config-note">{t('auth.configMissing')}</p>}
-        </div>
-        <form onSubmit={handleSubmit} className="auth-form">
-          {mode === 'signup' && (
-            <label>
-              {t('auth.name')}
-              <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
-            </label>
-          )}
-          <label>
-            {t('auth.email')}
-            <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
-          </label>
-          <label>
-            {t('auth.password')}
-            <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} />
-          </label>
-          <button className="primary-action" type="submit">
-            <LogIn size={18} />
-            {mode === 'login' ? t('auth.login') : t('auth.signup')}
-          </button>
-          <button className="google-button" type="button" onClick={handleGoogle}>
-            <Globe2 size={18} />
-            {t('auth.google')}
-          </button>
-          <button className="switch-button" type="button" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
-            {mode === 'login' ? t('auth.switchToSignup') : t('auth.switchToLogin')}
-          </button>
-          {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
-        </form>
+    <div className="auth-panel modal-content">
+      <div>
+        <p className="eyebrow">{t('nav.signin')}</p>
+        <h2 id="auth-title">{t('auth.title')}</h2>
+        <p>{t('auth.subtitle')}</p>
+        {!hasFirebaseConfig && <p className="config-note">{t('auth.configMissing')}</p>}
       </div>
-    </section>
+      <form onSubmit={handleSubmit} className="auth-form">
+        {mode === 'signup' && (
+          <label>
+            {t('auth.name')}
+            <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+          </label>
+        )}
+        <label>
+          {t('auth.email')}
+          <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
+        </label>
+        <label>
+          {t('auth.password')}
+          <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} />
+        </label>
+        <button className="primary-action" type="submit">
+          <LogIn size={18} />
+          {mode === 'login' ? t('auth.login') : t('auth.signup')}
+        </button>
+        <button className="google-button" type="button" onClick={handleGoogle}>
+          <Globe2 size={18} />
+          {t('auth.google')}
+        </button>
+        <button className="switch-button" type="button" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
+          {mode === 'login' ? t('auth.switchToSignup') : t('auth.switchToLogin')}
+        </button>
+        {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
+      </form>
+    </div>
   );
 }
 
-function Dashboard({ language, t }) {
-  const { user, profile, hasActiveSubscription } = useAuth();
+function Dashboard({ language, onGo, t }) {
+  const { user, profile, hasActiveSubscription, resendVerification } = useAuth();
   const { items: videos } = useFirestoreCollection('videos', fallbackVideos, 24);
   const [nutritionPlan, setNutritionPlan] = useState('');
   const [progress, setProgress] = useState({ weight: '', energy: '7', reflection: '' });
   const [status, setStatus] = useState('');
+  const [resendStatus, setResendStatus] = useState('');
+
+  const isPasswordAccount = user?.providerData?.[0]?.providerId === 'password';
+  const needsVerification = isPasswordAccount && !user?.emailVerified;
+
+  async function handleResend() {
+    setResendStatus('');
+    try {
+      await resendVerification();
+      setResendStatus(t('dashboard.verificationSent'));
+    } catch (err) {
+      setResendStatus(t('auth.errors.generic'));
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -575,9 +739,13 @@ function Dashboard({ language, t }) {
 
   return (
     <main className="section dashboard-view">
+      <button className="back-link" type="button" onClick={() => onGo('home')}>
+        <ArrowLeft size={16} />
+        {t('dashboard.backHome')}
+      </button>
       <div className="dashboard-heading">
         <div>
-          <p className="eyebrow">{profile?.displayName || user?.email}</p>
+          <p className="eyebrow">{profile?.displayName || t('dashboard.fallbackName')}</p>
           <h1>{t('dashboard.title')}</h1>
           <p>{t('dashboard.subtitle')}</p>
         </div>
@@ -586,6 +754,17 @@ function Dashboard({ language, t }) {
         </span>
       </div>
 
+      {needsVerification ? (
+        <div className="verify-panel">
+          <Lock size={26} />
+          <h2>{t('dashboard.verifyTitle')}</h2>
+          <p>{t('dashboard.verifyBody')}</p>
+          <button className="primary-action compact" type="button" onClick={handleResend}>
+            {t('dashboard.resendVerification')}
+          </button>
+          {resendStatus && <p className="form-status">{resendStatus}</p>}
+        </div>
+      ) : (
       <div className="dashboard-grid">
         <section className="tool-panel wide">
           <div className="panel-title">
@@ -640,6 +819,7 @@ function Dashboard({ language, t }) {
           </form>
         </section>
       </div>
+      )}
     </main>
   );
 }
@@ -668,9 +848,13 @@ function VideoRow({ language, video }) {
   );
 }
 
-function AdminPanel({ language, t }) {
+function AdminPanel({ language, onGo, t }) {
   const { isAdmin } = useAuth();
   const [clients, setClients] = useState([]);
+  const [reservations, setReservations] = useState([]);
+  const [expandedClient, setExpandedClient] = useState(null);
+  const [clientProgress, setClientProgress] = useState({});
+  const [loadingProgress, setLoadingProgress] = useState(false);
   const [galleryForm, setGalleryForm] = useState({ name: '', duration: '', packageId: 'Momentum', caption: '', before: null, after: null });
   const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', file: null });
   const [packageForm, setPackageForm] = useState({ id: 'momentum', price: 4500, enName: 'Momentum', arName: 'Momentum' });
@@ -684,11 +868,45 @@ function AdminPanel({ language, t }) {
       const snapshot = await getDocs(collection(db, 'users'));
       if (!cancelled) setClients(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
     }
+    async function loadReservations() {
+      if (!db || !isAdmin) return;
+      const snapshot = await getDocs(collection(db, 'checkoutReservations'));
+      if (!cancelled) {
+        const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+        rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        setReservations(rows);
+      }
+    }
     loadClients();
+    loadReservations();
     return () => {
       cancelled = true;
     };
   }, [isAdmin]);
+
+  async function confirmReservation(reservation) {
+    if (!db) return;
+    await updateDoc(doc(db, 'checkoutReservations', reservation.id), { status: 'confirmed', updatedAt: serverTimestamp() });
+    setReservations((current) => current.map((item) => (item.id === reservation.id ? { ...item, status: 'confirmed' } : item)));
+  }
+
+  async function toggleClientProgress(client) {
+    if (expandedClient === client.id) {
+      setExpandedClient(null);
+      return;
+    }
+    setExpandedClient(client.id);
+    if (clientProgress[client.id] || !db) return;
+    setLoadingProgress(true);
+    try {
+      const snapshot = await getDocs(query(collection(db, 'progress'), where('userId', '==', client.id)));
+      const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+      setClientProgress((current) => ({ ...current, [client.id]: rows }));
+    } finally {
+      setLoadingProgress(false);
+    }
+  }
 
   if (!isAdmin) {
     return (
@@ -783,6 +1001,10 @@ function AdminPanel({ language, t }) {
 
   return (
     <main className="section admin-view">
+      <button className="back-link" type="button" onClick={() => onGo('home')}>
+        <ArrowLeft size={16} />
+        {t('dashboard.backHome')}
+      </button>
       <div className="dashboard-heading">
         <div>
           <p className="eyebrow">Elevate with Malek</p>
@@ -800,17 +1022,86 @@ function AdminPanel({ language, t }) {
           </div>
           <div className="client-list">
             {clients.map((client) => (
-              <article key={client.id} className="client-row">
-                <div>
-                  <strong>{client.displayName || client.email}</strong>
-                  <span>{client.subscriptionStatus || 'pending'}</span>
+              <article key={client.id} className="client-row-wrap">
+                <div className="client-row">
+                  <div>
+                    <strong>{client.displayName || t('admin.unknownClient')}</strong>
+                    <span>{client.subscriptionStatus || 'pending'}</span>
+                  </div>
+                  <div className="reservation-actions">
+                    <button className="icon-button" type="button" onClick={() => toggleClientProgress(client)}>
+                      <BarChart3 size={16} />
+                    </button>
+                    <button type="button" onClick={() => activateClient(client)}>
+                      <Check size={16} />
+                    </button>
+                  </div>
                 </div>
-                <button type="button" onClick={() => activateClient(client)}>
-                  <Check size={16} />
-                </button>
+                {expandedClient === client.id && (
+                  <div className="client-progress-list">
+                    {loadingProgress && !clientProgress[client.id] ? (
+                      <p className="nutrition-copy">{t('admin.loading')}</p>
+                    ) : !clientProgress[client.id] || clientProgress[client.id].length === 0 ? (
+                      <p className="nutrition-copy">{t('admin.noCheckins')}</p>
+                    ) : (
+                      clientProgress[client.id].map((entry) => (
+                        <div className="progress-entry" key={entry.id}>
+                          <span>
+                            {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
+                          </span>
+                          {entry.reflection && <p>{entry.reflection}</p>}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
               </article>
             ))}
           </div>
+        </section>
+
+        <section className="tool-panel wide">
+          <div className="panel-title">
+            <CircleDollarSign size={20} />
+            <h2>{t('admin.reservations')}</h2>
+          </div>
+          {reservations.length === 0 ? (
+            <p className="nutrition-copy">{t('admin.noReservations')}</p>
+          ) : (
+            <div className="client-list">
+              {reservations.map((reservation) => (
+                <article key={reservation.id} className="client-row reservation-row">
+                  <div>
+                    <strong>{reservation.name || t('admin.unknownClient')}</strong>
+                    <span>
+                      {reservation.packageId} · {t(`checkout.methods.${reservation.paymentMethod}`, reservation.paymentMethod)}
+                    </span>
+                    {reservation.notes && <p className="reservation-notes">{reservation.notes}</p>}
+                  </div>
+                  <div className="reservation-actions">
+                    <span className={`subscription-pill ${reservation.status === 'confirmed' ? 'active' : ''}`}>
+                      {reservation.status === 'confirmed' ? t('admin.confirmed') : t('admin.pending')}
+                    </span>
+                    {reservation.contact && (
+                      <a
+                        className="icon-button"
+                        href={`https://wa.me/${reservation.contact.replace(/\D/g, '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <MessageCircle size={16} />
+                      </a>
+                    )}
+                    {reservation.status !== 'confirmed' && (
+                      <button type="button" onClick={() => confirmReservation(reservation)}>
+                        <Check size={16} />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="tool-panel">
