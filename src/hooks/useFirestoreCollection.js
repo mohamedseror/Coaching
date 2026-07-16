@@ -1,15 +1,61 @@
-
-
 import { useEffect, useState } from 'react';
 import {
   collection,
   db,
+  doc,
   getDocs,
   hasFirebaseConfig,
   limit,
+  onSnapshot,
   orderBy,
   query
 } from '../firebase';
+
+// Live-syncs admin-edited price/name overrides for the 3 packages.
+// Falls back to an empty object (meaning "use the defaults") if
+// Firebase isn't configured or nothing has been edited yet.
+export function usePackageOverrides() {
+  const [overrides, setOverrides] = useState({});
+
+  useEffect(() => {
+    if (!db) return undefined;
+    const unsubscribe = onSnapshot(collection(db, 'packages'), (snapshot) => {
+      const next = {};
+      snapshot.docs.forEach((item) => {
+        next[item.id] = item.data();
+      });
+      setOverrides(next);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  return overrides;
+}
+
+// Live-syncs the 3 fixed public "results" slots (result1/result2/result3).
+// This is deliberately separate from any client-linked private photos —
+// it always reads exactly those 3 doc IDs, so it can never accidentally
+// show a private client's linked progress photos on the public homepage.
+export function usePublicResults(fallback) {
+  const [results, setResults] = useState(fallback);
+
+  useEffect(() => {
+    if (!db) return undefined;
+    const ids = ['result1', 'result2', 'result3'];
+    const unsubscribes = ids.map((id, index) =>
+      onSnapshot(doc(db, 'transformations', id), (snapshot) => {
+        setResults((current) => {
+          const next = [...current];
+          next[index] = snapshot.exists() ? { id, ...snapshot.data() } : fallback[index];
+          return next;
+        });
+      })
+    );
+    return () => unsubscribes.forEach((unsub) => unsub());
+  }, []);
+
+  return results;
+}
 
 export function useFirestoreCollection(collectionName, fallback = [], max = 12) {
   const [items, setItems] = useState(fallback);
@@ -53,6 +99,8 @@ export function useStorageUrl(path) {
     let cancelled = false;
     async function loadUrl() {
       if (!path) return;
+      // Direct URLs (http/https), public-folder paths, and bundled asset imports
+      // (which resolve to a root-relative path) can be used as-is — no Storage lookup needed.
       if (/^(https?:\/\/|\/|data:|blob:)/i.test(path)) {
         setUrl(path);
         return;
@@ -68,13 +116,9 @@ export function useStorageUrl(path) {
     }
     loadUrl();
     return () => {
-      
       cancelled = true;
     };
   }, [path]);
 
   return url;
 }
-
-
-

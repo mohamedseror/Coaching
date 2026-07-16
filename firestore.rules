@@ -34,9 +34,14 @@ service cloud.firestore {
     }
 
     match /nutritionPlans/{planId} {
-      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow read: if isAdmin() || (signedIn() && planId == request.auth.uid);
       allow create: if isAdmin();
       allow update, delete: if isAdmin();
+    }
+
+    match /progressCharts/{chartId} {
+      allow read: if isAdmin() || (signedIn() && chartId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
     }
 
     match /progress/{entryId} {

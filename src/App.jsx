@@ -19,6 +19,7 @@ import {
   Save,
   Shield,
   Sparkles,
+  Trash2,
   Upload,
   UserRound,
   Utensils,
@@ -31,23 +32,23 @@ import {
   addDoc,
   collection,
   db,
+  deleteDoc,
   doc,
+  getDoc,
   getDocs,
   hasFirebaseConfig,
   query,
-  ref,
   serverTimestamp,
   setDoc,
-  storage,
   updateDoc,
-  uploadBytesResumable,
   where
 } from './firebase';
+import { uploadToCloudinary } from './cloudinary.js';
 import { contactInfo, fallbackTransformations, fallbackVideos, packages, paymentDetails, paymentMethods, stats } from './data/content.js';
-import { useFirestoreCollection, useStorageUrl } from './hooks/useFirestoreCollection.js';
-import coachphoto from './assets/coachphoto.jpg';
-
-
+import { useFirestoreCollection, usePackageOverrides, usePublicResults, useStorageUrl } from './hooks/useFirestoreCollection.js';
+import coachPhoto from './assets/coachphoto.jpg';
+import enTranslations from './i18n/en.json';
+import arTranslations from './i18n/ar.json';
 
 const formatEgp = (value, language) =>
   new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
@@ -56,7 +57,17 @@ const formatEgp = (value, language) =>
     maximumFractionDigits: 0
   }).format(value);
 
-const getPackageText = (t, id) => t(`packages.items.${id}`);
+const getPackageText = (t, id, overrides, language) => {
+  const base = t(`packages.items.${id}`);
+  const override = overrides?.[id];
+  const overrideName = override?.translations?.[language]?.name;
+  return overrideName ? { ...base, name: overrideName } : base;
+};
+
+const getPackagePrice = (pkg, overrides) => {
+  const override = overrides?.[pkg.id];
+  return override?.price != null ? override.price : pkg.price;
+};
 
 function App() {
   const { t, language, dir, setLanguage } = useLanguage();
@@ -65,6 +76,8 @@ function App() {
   const [selectedPackage, setSelectedPackage] = useState('momentum');
   const [authOpen, setAuthOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [pendingCheckout, setPendingCheckout] = useState(null);
+  const packageOverrides = usePackageOverrides();
 
   const goTo = (target) => {
     if (target === 'dashboard' && !user) {
@@ -79,6 +92,11 @@ function App() {
 
   const startCheckout = (packageId) => {
     setSelectedPackage(packageId);
+    if (!user) {
+      setAuthOpen(true);
+      setPendingCheckout(packageId);
+      return;
+    }
     setCheckoutOpen(true);
   };
 
@@ -99,12 +117,12 @@ function App() {
       {view === 'dashboard' ? (
         <Dashboard t={t} language={language} onGo={goTo} />
       ) : view === 'admin' ? (
-        <AdminPanel t={t} language={language} onGo={goTo} />
+        <AdminPanel t={t} language={language} onGo={goTo} overrides={packageOverrides} />
       ) : (
         <main>
           <Hero t={t} onCheckout={() => startCheckout('momentum')} />
           <About t={t} />
-          <Packages t={t} language={language} onCheckout={startCheckout} />
+          <Packages t={t} language={language} onCheckout={startCheckout} overrides={packageOverrides} />
           <Gallery t={t} />
           <HowItWorks t={t} />
         </main>
@@ -118,13 +136,25 @@ function App() {
             selectedPackage={selectedPackage}
             setSelectedPackage={setSelectedPackage}
             onClose={() => setCheckoutOpen(false)}
+            overrides={packageOverrides}
           />
         </Modal>
       )}
 
       {authOpen && !user && (
         <Modal onClose={() => setAuthOpen(false)} labelledBy="auth-title">
-          <AuthSection t={t} setOpen={setAuthOpen} onDashboard={() => setView('dashboard')} />
+          <AuthSection
+            t={t}
+            setOpen={setAuthOpen}
+            onDashboard={() => {
+              if (pendingCheckout) {
+                setCheckoutOpen(true);
+                setPendingCheckout(null);
+              } else {
+                setView('dashboard');
+              }
+            }}
+          />
         </Modal>
       )}
 
@@ -297,7 +327,7 @@ function About({ t }) {
         <div className="coach-card">
           <div className="portrait-frame">
             <img
-              src={coachphoto}
+              src={coachPhoto}
               alt="Coach Malek"
               onError={(event) => {
                 event.currentTarget.style.display = 'none';
@@ -324,7 +354,7 @@ function About({ t }) {
   );
 }
 
-function Packages({ t, language, onCheckout }) {
+function Packages({ t, language, onCheckout, overrides }) {
   return (
     <section id="packages" className="section packages-section">
       <div className="section-heading narrow">
@@ -333,7 +363,8 @@ function Packages({ t, language, onCheckout }) {
       </div>
       <div className="package-grid">
         {packages.map((pkg) => {
-          const text = getPackageText(t, pkg.id);
+          const text = getPackageText(t, pkg.id, overrides, language);
+          const price = getPackagePrice(pkg, overrides);
           return (
             <article className={`package-card ${pkg.popular ? 'popular' : ''} ${pkg.accent}`} key={pkg.id}>
               {pkg.popular && <span className="popular-badge">{t('packages.popular')}</span>}
@@ -342,7 +373,7 @@ function Packages({ t, language, onCheckout }) {
                 <p>{text.tagline}</p>
               </div>
               <div className="price-line">
-                <strong>{formatEgp(pkg.price, language)}</strong>
+                <strong>{formatEgp(price, language)}</strong>
                 <span>{t('packages.monthly')}</span>
               </div>
               <ul>
@@ -366,7 +397,7 @@ function Packages({ t, language, onCheckout }) {
 }
 
 function Gallery({ t }) {
-  const { items } = useFirestoreCollection('transformations', fallbackTransformations, 9);
+  const results = usePublicResults(fallbackTransformations);
   return (
     <section id="gallery" className="section gallery-section">
       <div className="section-heading split">
@@ -377,7 +408,7 @@ function Gallery({ t }) {
         <p>{t('gallery.body')}</p>
       </div>
       <div className="transformation-grid">
-        {items.map((item) => (
+        {results.map((item) => (
           <TransformationCard item={item} key={item.id} t={t} />
         ))}
       </div>
@@ -394,13 +425,11 @@ function TransformationCard({ item, t }) {
         <ImagePanel src={beforeUrl} label={t('gallery.before')} />
         <ImagePanel src={afterUrl} label={t('gallery.after')} after />
       </div>
-      <div className="transformation-copy">
-        <strong>{item.name || t('gallery.fallbackCaption')}</strong>
-        <span>
-          {item.duration} · {item.packageId}
-        </span>
-        <p>{item.caption || t('gallery.fallbackCaption')}</p>
-      </div>
+      {item.caption && (
+        <div className="transformation-copy">
+          <p>{item.caption}</p>
+        </div>
+      )}
     </article>
   );
 }
@@ -436,11 +465,12 @@ function HowItWorks({ t }) {
   );
 }
 
-function Checkout({ language, onClose, selectedPackage, setSelectedPackage, t }) {
-  const { user } = useAuth();
+function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPackage, t }) {
+  const { profile, user } = useAuth();
   const [method, setMethod] = useState('instapay');
   const [notes, setNotes] = useState('');
-  const [name, setName] = useState('');
+  const [name, setName] = useState(profile?.displayName || '');
+  const [countryCode, setCountryCode] = useState('+20');
   const [contact, setContact] = useState('');
   const [receipt, setReceipt] = useState(null);
   const [status, setStatus] = useState('');
@@ -448,27 +478,33 @@ function Checkout({ language, onClose, selectedPackage, setSelectedPackage, t })
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const currentPackage = packages.find((pkg) => pkg.id === selectedPackage) || packages[1];
-  const text = getPackageText(t, currentPackage.id);
+  const text = getPackageText(t, currentPackage.id, overrides, language);
+  const price = getPackagePrice(currentPackage, overrides);
 
   async function submitReservation(event) {
     event.preventDefault();
     setStatus('');
     setSubmitError('');
+
+    if (!/^\d{11}$/.test(contact)) {
+      setSubmitError(t('checkout.phoneInvalid'));
+      return;
+    }
+    if (!receipt) {
+      setSubmitError(t('checkout.receiptRequired'));
+      return;
+    }
+
     setSubmitting(true);
     try {
       if (!db) throw new Error(t('checkout.notConfigured'));
 
-      let receiptPath = '';
-      if (receipt && storage) {
-        const slug = `${Date.now()}-${name || 'client'}`.replace(/\s+/g, '-').toLowerCase();
-        receiptPath = `receipts/${slug}.jpg`;
-        const uploadRef = ref(storage, receiptPath);
-        await uploadBytesResumable(uploadRef, receipt);
-      }
+      const receiptPath = await uploadToCloudinary(receipt, 'image', 'receipts');
+      const fullContact = `${countryCode}${contact.replace(/^0/, '')}`;
 
       await addDoc(collection(db, 'checkoutReservations'), {
         name,
-        contact,
+        contact: fullContact,
         userId: user?.uid || null,
         packageId: selectedPackage,
         paymentMethod: method,
@@ -501,7 +537,7 @@ function Checkout({ language, onClose, selectedPackage, setSelectedPackage, t })
         <div className="checkout-summary">
           <span>{t('checkout.selected')}</span>
           <strong>
-            {text.name} · {formatEgp(currentPackage.price, language)}
+            {text.name} · {formatEgp(price, language)}
           </strong>
         </div>
       </div>
@@ -513,7 +549,7 @@ function Checkout({ language, onClose, selectedPackage, setSelectedPackage, t })
             <select value={selectedPackage} onChange={(event) => setSelectedPackage(event.target.value)}>
               {packages.map((pkg) => (
                 <option value={pkg.id} key={pkg.id}>
-                  {getPackageText(t, pkg.id).name}
+                  {getPackageText(t, pkg.id, overrides, language).name}
                 </option>
               ))}
             </select>
@@ -524,7 +560,26 @@ function Checkout({ language, onClose, selectedPackage, setSelectedPackage, t })
           </label>
           <label>
             {t('checkout.contact')}
-            <input value={contact} onChange={(event) => setContact(event.target.value)} placeholder={t('checkout.contactPlaceholder')} required />
+            <div className="phone-input">
+              <select value={countryCode} onChange={(event) => setCountryCode(event.target.value)}>
+                <option value="+20">🇪🇬 +20</option>
+                <option value="+966">🇸🇦 +966</option>
+                <option value="+971">🇦🇪 +971</option>
+                <option value="+965">🇰🇼 +965</option>
+                <option value="+974">🇶🇦 +974</option>
+                <option value="+973">🇧🇭 +973</option>
+                <option value="+968">🇴🇲 +968</option>
+              </select>
+              <input
+                value={contact}
+                onChange={(event) => setContact(event.target.value.replace(/\D/g, '').slice(0, 11))}
+                placeholder={t('checkout.contactPlaceholder')}
+                inputMode="numeric"
+                maxLength={11}
+                required
+              />
+            </div>
+            <span className="field-hint">{t('checkout.phoneHint')}</span>
           </label>
           <fieldset>
             <legend>{t('checkout.method')}</legend>
@@ -606,6 +661,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState('');
+  const [resetStatus, setResetStatus] = useState('');
 
   useEffect(() => {
     if (auth.user) {
@@ -625,7 +681,21 @@ function AuthSection({ onDashboard, setOpen, t }) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
     }
   }
-
+  async function handleForgotPassword() {
+    setError('');
+    setResetStatus('');
+    if (!form.email) {
+      setError(t('auth.emailNeededForReset'));
+      return;
+    }
+    try {
+      if (!auth.configured) throw new Error(t('auth.configMissing'));
+      await auth.resetPassword(form.email);
+      setResetStatus(t('auth.resetSent'));
+    } catch (err) {
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
+    }
+  }
   async function handleGoogle() {
     setError('');
     try {
@@ -659,6 +729,12 @@ function AuthSection({ onDashboard, setOpen, t }) {
           {t('auth.password')}
           <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} />
         </label>
+        {mode === 'login' && (
+          <button className="forgot-password-link" type="button" onClick={handleForgotPassword}>
+            {t('auth.forgotPassword')}
+          </button>
+        )}
+        {resetStatus && <p className="form-status">{resetStatus}</p>}
         <button className="primary-action" type="submit">
           <LogIn size={18} />
           {mode === 'login' ? t('auth.login') : t('auth.signup')}
@@ -677,15 +753,19 @@ function AuthSection({ onDashboard, setOpen, t }) {
 }
 
 function Dashboard({ language, onGo, t }) {
-  const { user, profile, hasActiveSubscription, resendVerification } = useAuth();
-  const { items: videos } = useFirestoreCollection('videos', fallbackVideos, 24);
+  const { user, profile, hasActiveSubscription, isAdmin, resendVerification } = useAuth();
+  const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
+  const videos = isAdmin ? allVideos : allVideos.filter((video) => !video.packageId || video.packageId === profile?.packageId);
   const [nutritionPlan, setNutritionPlan] = useState('');
   const [progress, setProgress] = useState({ weight: '', energy: '7', reflection: '' });
+  const [progressHistory, setProgressHistory] = useState([]);
+  const [myPhotos, setMyPhotos] = useState([]);
+  const [myChart, setMyChart] = useState(null);
   const [status, setStatus] = useState('');
   const [resendStatus, setResendStatus] = useState('');
 
   const isPasswordAccount = user?.providerData?.[0]?.providerId === 'password';
-  const needsVerification = isPasswordAccount && !user?.emailVerified;
+  const needsVerification = !isAdmin && isPasswordAccount && !user?.emailVerified;
 
   async function handleResend() {
     setResendStatus('');
@@ -697,14 +777,35 @@ function Dashboard({ language, onGo, t }) {
     }
   }
 
+  async function loadProgressHistory() {
+    if (!db || !user) return;
+    const snapshot = await getDocs(query(collection(db, 'progress'), where('userId', '==', user.uid)));
+    const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    setProgressHistory(rows);
+  }
+
   useEffect(() => {
     let cancelled = false;
     async function loadPlan() {
       if (!db || !user) return;
-      const snapshot = await getDocs(query(collection(db, 'nutritionPlans'), where('userId', '==', user.uid)));
-      if (!cancelled && !snapshot.empty) setNutritionPlan(snapshot.docs[0].data().body || '');
+      const snapshot = await getDoc(doc(db, 'nutritionPlans', user.uid));
+      if (!cancelled && snapshot.exists()) setNutritionPlan(snapshot.data().body || '');
+    }
+    async function loadPhotos() {
+      if (!db || !user) return;
+      const snapshot = await getDocs(query(collection(db, 'transformations'), where('userId', '==', user.uid)));
+      if (!cancelled) setMyPhotos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+    }
+    async function loadChart() {
+      if (!db || !user) return;
+      const snapshot = await getDoc(doc(db, 'progressCharts', user.uid));
+      if (!cancelled && snapshot.exists()) setMyChart(snapshot.data());
     }
     loadPlan();
+    loadPhotos();
+    loadChart();
+    loadProgressHistory();
     return () => {
       cancelled = true;
     };
@@ -719,6 +820,7 @@ function Dashboard({ language, onGo, t }) {
         ...progress,
         createdAt: serverTimestamp()
       });
+      await loadProgressHistory();
     }
     setStatus(t('dashboard.saved'));
   }
@@ -736,7 +838,11 @@ function Dashboard({ language, onGo, t }) {
           <p>{t('dashboard.subtitle')}</p>
         </div>
         <span className={`subscription-pill ${hasActiveSubscription ? 'active' : ''}`}>
-          {hasActiveSubscription ? t('dashboard.active') : t('dashboard.inactive')}
+          {hasActiveSubscription
+            ? profile?.packageId
+              ? `${t('dashboard.active')} · ${getPackageText(t, profile.packageId, {}, language).name}`
+              : t('dashboard.active')
+            : t('dashboard.inactive')}
         </span>
       </div>
 
@@ -750,6 +856,22 @@ function Dashboard({ language, onGo, t }) {
           </button>
           {resendStatus && <p className="form-status">{resendStatus}</p>}
         </div>
+      ) : !isAdmin && !hasActiveSubscription ? (
+        <div className="verify-panel">
+          <Lock size={26} />
+          <h2>{t('dashboard.pendingTitle')}</h2>
+          <p>{t('dashboard.pendingBody')}</p>
+          <button
+            className="primary-action compact"
+            type="button"
+            onClick={() => {
+              onGo('home');
+              window.setTimeout(() => document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' }), 20);
+            }}
+          >
+            {t('dashboard.pendingCta')}
+          </button>
+        </div>
       ) : (
       <div className="dashboard-grid">
         <section className="tool-panel wide">
@@ -757,7 +879,7 @@ function Dashboard({ language, onGo, t }) {
             <Video size={20} />
             <h2>{t('dashboard.videos')}</h2>
           </div>
-          {!hasActiveSubscription ? (
+          {!isAdmin && !hasActiveSubscription ? (
             <div className="locked-state">
               <Lock size={24} />
               <p>{t('dashboard.locked')}</p>
@@ -765,7 +887,7 @@ function Dashboard({ language, onGo, t }) {
           ) : (
             <div className="video-list">
               {videos.map((video) => (
-                <VideoRow key={video.id} video={video} language={language} />
+                <VideoRow key={video.id} video={video} language={language} watermark={profile?.displayName || user?.email || ''} />
               ))}
             </div>
           )}
@@ -778,6 +900,30 @@ function Dashboard({ language, onGo, t }) {
           </div>
           <p className="nutrition-copy">{nutritionPlan || t('dashboard.planFallback')}</p>
         </section>
+
+        {myPhotos.length > 0 && (
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <ImageUp size={20} />
+              <h2>{t('dashboard.myProgress')}</h2>
+            </div>
+            <div className="transformation-grid">
+              {myPhotos.map((item) => (
+                <TransformationCard item={item} key={item.id} t={t} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {myChart && myChart.points?.length > 0 && (
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <BarChart3 size={20} />
+              <h2>{t('dashboard.myChart')}</h2>
+            </div>
+            <ProgressChart label={myChart.label} points={myChart.points} t={t} />
+          </section>
+        )}
 
         <section className="tool-panel">
           <div className="panel-title">
@@ -803,6 +949,19 @@ function Dashboard({ language, onGo, t }) {
             </button>
             {status && <p className="form-status">{status}</p>}
           </form>
+          {progressHistory.length > 0 && (
+            <div className="client-progress-list dashboard-history">
+              <p className="admin-hint">{t('dashboard.history')}</p>
+              {progressHistory.map((entry) => (
+                <div className="progress-entry" key={entry.id}>
+                  <span>
+                    {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
+                  </span>
+                  {entry.reflection && <p>{entry.reflection}</p>}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       </div>
       )}
@@ -810,31 +969,52 @@ function Dashboard({ language, onGo, t }) {
   );
 }
 
-function VideoRow({ language, video }) {
+function VideoRow({ language, video, watermark }) {
   const url = useStorageUrl(video.storagePath || video.videoPath);
+  const [playing, setPlaying] = useState(false);
+
   return (
-    <article className="video-row">
-      <div className="play-token">
-        <Play size={18} />
-      </div>
-      <div>
-        <strong>{video.title}</strong>
-        <span>
-          {video.category} · {video.duration}
-        </span>
-      </div>
-      {url ? (
-        <a href={url} target="_blank" rel="noreferrer">
-          {language === 'ar' ? <ArrowLeft size={18} /> : <ArrowRight size={18} />}
-        </a>
-      ) : (
-        <Lock size={18} />
+    <article className="video-row-wrap">
+      <button className="video-row" type="button" onClick={() => setPlaying((current) => !current)} disabled={!url}>
+        <div className="play-token">
+          <Play size={18} />
+        </div>
+        <div>
+          <strong>{video.title}</strong>
+          <span>
+            {video.category} · {video.duration}
+          </span>
+        </div>
+        {url ? (
+          playing ? (
+            <ArrowLeft size={18} style={{ transform: 'rotate(-90deg)' }} />
+          ) : language === 'ar' ? (
+            <ArrowLeft size={18} />
+          ) : (
+            <ArrowRight size={18} />
+          )
+        ) : (
+          <Lock size={18} />
+        )}
+      </button>
+      {playing && url && (
+        <div className="video-player-wrap" onContextMenu={(event) => event.preventDefault()}>
+          <video
+            src={url}
+            controls
+            controlsList="nodownload noremoteplayback"
+            disablePictureInPicture
+            playsInline
+            autoPlay
+          />
+          {watermark && <span className="video-watermark">{watermark}</span>}
+        </div>
       )}
     </article>
   );
 }
 
-function ReservationRow({ reservation, t, onConfirm }) {
+function ReservationRow({ reservation, t, onConfirm, onDelete, onReject }) {
   const receiptUrl = useStorageUrl(reservation.receiptPath);
   return (
     <article className="client-row reservation-row">
@@ -852,10 +1032,15 @@ function ReservationRow({ reservation, t, onConfirm }) {
         ) : (
           <span className="no-receipt">{t('admin.noReceipt')}</span>
         )}
+        {!reservation.userId && <span className="no-account-hint">{t('admin.noAccountLinked')}</span>}
       </div>
       <div className="reservation-actions">
-        <span className={`subscription-pill ${reservation.status === 'confirmed' ? 'active' : ''}`}>
-          {reservation.status === 'confirmed' ? t('admin.confirmed') : t('admin.pending')}
+        <span className={`subscription-pill ${reservation.status === 'confirmed' ? 'active' : reservation.status === 'rejected' ? 'rejected' : ''}`}>
+          {reservation.status === 'confirmed'
+            ? t('admin.confirmed')
+            : reservation.status === 'rejected'
+            ? t('admin.rejected')
+            : t('admin.pending')}
         </span>
         {reservation.contact && (
           <a
@@ -868,27 +1053,141 @@ function ReservationRow({ reservation, t, onConfirm }) {
           </a>
         )}
         {reservation.status !== 'confirmed' && (
-          <button type="button" onClick={() => onConfirm(reservation)}>
+          <button type="button" onClick={() => onConfirm(reservation)} title={t('admin.confirm')}>
             <Check size={16} />
           </button>
         )}
+        {reservation.status !== 'rejected' && (
+          <button className="icon-button danger" type="button" onClick={() => onReject(reservation)} title={t('admin.reject')}>
+            <X size={16} />
+          </button>
+        )}
+        <button className="icon-button danger" type="button" onClick={() => onDelete(reservation)} title={t('admin.deleteReservation')}>
+          <Trash2 size={16} />
+        </button>
       </div>
     </article>
   );
 }
 
-function AdminPanel({ language, onGo, t }) {
+function ProgressChart({ label, points, t }) {
+  const validPoints = (points || []).filter((point) => point.value !== '' && point.value != null);
+  if (validPoints.length === 0) {
+    return <p className="nutrition-copy">{t ? t('dashboard.noChartData') : ''}</p>;
+  }
+  const values = validPoints.map((point) => Number(point.value));
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  const stepX = validPoints.length > 1 ? 100 / (validPoints.length - 1) : 0;
+  const coords = validPoints.map((point, i) => {
+    const x = i * stepX;
+    const y = 100 - ((Number(point.value) - min) / range) * 100;
+    return { x, y };
+  });
+  const polyline = coords.map((c) => `${c.x},${c.y}`).join(' ');
+
+  return (
+    <div className="progress-chart">
+      {label && <p className="progress-chart-title">{label}</p>}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="progress-chart-svg">
+        <polyline points={polyline} fill="none" stroke="var(--brass)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        {coords.map((c, i) => (
+          <circle key={i} cx={c.x} cy={c.y} r="2.2" fill="var(--deep)" vectorEffect="non-scaling-stroke" />
+        ))}
+      </svg>
+      <div className="progress-chart-labels">
+        {validPoints.map((point, i) => (
+          <span key={i}>
+            {point.date || i + 1}: {point.value}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ResultSlotEditor({ form, index, live, onChange, onClear, onSave, slotId, t, uploading }) {
+  const beforeUrl = useStorageUrl(live?.beforePath || live?.beforeUrl);
+  const afterUrl = useStorageUrl(live?.afterPath || live?.afterUrl);
+
+  return (
+    <div className="result-slot">
+      <p className="result-slot-title">
+        {t('admin.resultSlot')} {index + 1}
+      </p>
+      <div className="result-slot-previews">
+        <div className="result-slot-preview">
+          {beforeUrl ? <img src={beforeUrl} alt={t('gallery.before')} /> : <span>{t('gallery.before')}</span>}
+        </div>
+        <div className="result-slot-preview">
+          {afterUrl ? <img src={afterUrl} alt={t('gallery.after')} /> : <span>{t('gallery.after')}</span>}
+        </div>
+      </div>
+      <label>
+        {t('admin.before')}
+        <input type="file" accept="image/*" onChange={(event) => onChange({ before: event.target.files?.[0] || null })} />
+      </label>
+      <label>
+        {t('admin.after')}
+        <input type="file" accept="image/*" onChange={(event) => onChange({ after: event.target.files?.[0] || null })} />
+      </label>
+      <label>
+        {t('admin.caption')}
+        <textarea
+          placeholder={t('admin.captionPlaceholder')}
+          value={form.caption}
+          onChange={(event) => onChange({ caption: event.target.value })}
+        />
+      </label>
+      <div className="result-slot-actions">
+        <button className="primary-action compact" type="button" onClick={onSave} disabled={uploading}>
+          <Upload size={18} />
+          {uploading ? t('admin.uploading') : t('admin.save')}
+        </button>
+        <button className="icon-button danger" type="button" onClick={onClear} title={t('admin.clearSlot')}>
+          <Trash2 size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AdminPanel({ language, onGo, overrides, t }) {
   const { isAdmin } = useAuth();
   const [clients, setClients] = useState([]);
   const [reservations, setReservations] = useState([]);
   const [expandedClient, setExpandedClient] = useState(null);
   const [clientProgress, setClientProgress] = useState({});
   const [loadingProgress, setLoadingProgress] = useState(false);
-  const [galleryForm, setGalleryForm] = useState({ name: '', duration: '', packageId: 'Momentum', caption: '', before: null, after: null });
-  const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', file: null });
+  const liveResults = usePublicResults(fallbackTransformations);
+  const [resultForms, setResultForms] = useState({
+    result1: { caption: '', before: null, after: null },
+    result2: { caption: '', before: null, after: null },
+    result3: { caption: '', before: null, after: null }
+  });
+  const [captionsSeeded, setCaptionsSeeded] = useState(false);
+
+  useEffect(() => {
+    if (captionsSeeded) return;
+    if (!liveResults.some((item) => item.caption)) return;
+    setResultForms({
+      result1: { caption: liveResults[0]?.caption || '', before: null, after: null },
+      result2: { caption: liveResults[1]?.caption || '', before: null, after: null },
+      result3: { caption: liveResults[2]?.caption || '', before: null, after: null }
+    });
+    setCaptionsSeeded(true);
+  }, [liveResults, captionsSeeded]);
+  const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', packageId: 'momentum', file: null });
   const [packageForm, setPackageForm] = useState({ id: 'momentum', price: 4500, enName: 'Momentum', arName: 'Momentum' });
+  const [nutritionForm, setNutritionForm] = useState({ clientId: '', body: '' });
+  const [nutritionStatus, setNutritionStatus] = useState('');
+  const [chartForm, setChartForm] = useState({ clientId: '', label: '', points: [] });
+  const [chartStatus, setChartStatus] = useState('');
+  const [packageStatus, setPackageStatus] = useState('');
   const [status, setStatus] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [adminVideos, setAdminVideos] = useState([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -906,8 +1205,18 @@ function AdminPanel({ language, onGo, t }) {
         setReservations(rows);
       }
     }
+    async function loadVideos() {
+      if (!db || !isAdmin) return;
+      const snapshot = await getDocs(collection(db, 'videos'));
+      if (!cancelled) {
+        const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+        rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        setAdminVideos(rows);
+      }
+    }
     loadClients();
     loadReservations();
+    loadVideos();
     return () => {
       cancelled = true;
     };
@@ -917,6 +1226,32 @@ function AdminPanel({ language, onGo, t }) {
     if (!db) return;
     await updateDoc(doc(db, 'checkoutReservations', reservation.id), { status: 'confirmed', updatedAt: serverTimestamp() });
     setReservations((current) => current.map((item) => (item.id === reservation.id ? { ...item, status: 'confirmed' } : item)));
+
+    if (reservation.userId) {
+      await updateDoc(doc(db, 'users', reservation.userId), {
+        subscriptionStatus: 'active',
+        packageId: reservation.packageId,
+        updatedAt: serverTimestamp()
+      });
+      setClients((current) =>
+        current.map((item) =>
+          item.id === reservation.userId ? { ...item, subscriptionStatus: 'active', packageId: reservation.packageId } : item
+        )
+      );
+    }
+  }
+
+  async function rejectReservation(reservation) {
+    if (!db) return;
+    await updateDoc(doc(db, 'checkoutReservations', reservation.id), { status: 'rejected', updatedAt: serverTimestamp() });
+    setReservations((current) => current.map((item) => (item.id === reservation.id ? { ...item, status: 'rejected' } : item)));
+  }
+
+  async function deleteReservation(reservation) {
+    if (!db) return;
+    if (!window.confirm(t('admin.confirmDeleteReservation'))) return;
+    await deleteDoc(doc(db, 'checkoutReservations', reservation.id));
+    setReservations((current) => current.filter((item) => item.id !== reservation.id));
   }
 
   async function toggleClientProgress(client) {
@@ -949,36 +1284,34 @@ function AdminPanel({ language, onGo, t }) {
     );
   }
 
-  async function uploadFile(file, path) {
-    if (!file || !storage) return '';
-    const uploadRef = ref(storage, path);
-    await uploadBytesResumable(uploadRef, file);
-    return path;
+  async function uploadFile(file, resourceType, folder) {
+    if (!file) return '';
+    return uploadToCloudinary(file, resourceType, folder);
   }
 
-  async function saveTransformation(event) {
-    event.preventDefault();
+  async function saveResultSlot(slotId) {
     setUploading(true);
     setStatus('');
     try {
-      const slug = `${Date.now()}-${galleryForm.name || 'client'}`.replace(/\s+/g, '-').toLowerCase();
-      const beforePath = await uploadFile(galleryForm.before, `public/transformations/${slug}-before.jpg`);
-      const afterPath = await uploadFile(galleryForm.after, `public/transformations/${slug}-after.jpg`);
+      const form = resultForms[slotId];
+      const updates = { caption: form.caption, updatedAt: serverTimestamp() };
+      if (form.before) updates.beforePath = await uploadFile(form.before, 'image', 'transformations');
+      if (form.after) updates.afterPath = await uploadFile(form.after, 'image', 'transformations');
       if (db) {
-        await addDoc(collection(db, 'transformations'), {
-          name: galleryForm.name,
-          duration: galleryForm.duration,
-          packageId: galleryForm.packageId,
-          caption: galleryForm.caption,
-          beforePath,
-          afterPath,
-          createdAt: serverTimestamp()
-        });
+        await setDoc(doc(db, 'transformations', slotId), updates, { merge: true });
       }
+      setResultForms((current) => ({ ...current, [slotId]: { ...current[slotId], before: null, after: null } }));
       setStatus(t('admin.saved'));
     } finally {
       setUploading(false);
     }
+  }
+
+  async function clearResultSlot(slotId) {
+    if (!db) return;
+    if (!window.confirm(t('admin.confirmClearSlot'))) return;
+    await deleteDoc(doc(db, 'transformations', slotId));
+    setResultForms((current) => ({ ...current, [slotId]: { caption: '', before: null, after: null } }));
   }
 
   async function saveVideo(event) {
@@ -986,16 +1319,20 @@ function AdminPanel({ language, onGo, t }) {
     setUploading(true);
     setStatus('');
     try {
-      const slug = `${Date.now()}-${videoForm.title || 'video'}`.replace(/\s+/g, '-').toLowerCase();
-      const storagePath = await uploadFile(videoForm.file, `videos/${slug}.mp4`);
+      const storagePath = await uploadFile(videoForm.file, 'video', 'videos');
       if (db) {
-        await addDoc(collection(db, 'videos'), {
+        const docRef = await addDoc(collection(db, 'videos'), {
           title: videoForm.title,
           category: videoForm.category,
           duration: videoForm.duration,
+          packageId: videoForm.packageId,
           storagePath,
           createdAt: serverTimestamp()
         });
+        setAdminVideos((current) => [
+          { id: docRef.id, title: videoForm.title, category: videoForm.category, duration: videoForm.duration, packageId: videoForm.packageId, storagePath },
+          ...current
+        ]);
       }
       setStatus(t('admin.saved'));
     } finally {
@@ -1003,8 +1340,16 @@ function AdminPanel({ language, onGo, t }) {
     }
   }
 
+  async function deleteVideo(video) {
+    if (!db) return;
+    if (!window.confirm(t('admin.confirmDeleteVideo'))) return;
+    await deleteDoc(doc(db, 'videos', video.id));
+    setAdminVideos((current) => current.filter((item) => item.id !== video.id));
+  }
+
   async function savePackage(event) {
     event.preventDefault();
+    setPackageStatus('');
     if (db) {
       await setDoc(
         doc(db, 'packages', packageForm.id),
@@ -1019,13 +1364,103 @@ function AdminPanel({ language, onGo, t }) {
         { merge: true }
       );
     }
-    setStatus(t('admin.saved'));
+    setPackageStatus(t('admin.saved'));
+  }
+
+  function selectPackage(id) {
+    const base = packages.find((pkg) => pkg.id === id);
+    const override = overrides?.[id];
+    setPackageForm({
+      id,
+      price: override?.price ?? base?.price ?? 0,
+      enName: override?.translations?.en?.name || enTranslations.packages.items[id]?.name || '',
+      arName: override?.translations?.ar?.name || arTranslations.packages.items[id]?.name || ''
+    });
+  }
+
+  async function loadClientPlan(clientId) {
+    setNutritionForm({ clientId, body: '' });
+    if (!db || !clientId) return;
+    const snapshot = await getDoc(doc(db, 'nutritionPlans', clientId));
+    setNutritionForm({ clientId, body: snapshot.exists() ? snapshot.data().body || '' : '' });
+  }
+
+  async function saveNutritionPlan(event) {
+    event.preventDefault();
+    if (!nutritionForm.clientId) return;
+    setNutritionStatus('');
+    if (db) {
+      await setDoc(
+        doc(db, 'nutritionPlans', nutritionForm.clientId),
+        { body: nutritionForm.body, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+    setNutritionStatus(t('admin.saved'));
+  }
+
+  async function clearNutritionPlan() {
+    if (!nutritionForm.clientId || !db) return;
+    if (!window.confirm(t('admin.confirmClearPlan'))) return;
+    await deleteDoc(doc(db, 'nutritionPlans', nutritionForm.clientId));
+    setNutritionForm((current) => ({ ...current, body: '' }));
+    setNutritionStatus(t('admin.saved'));
+  }
+
+  async function loadClientChart(clientId) {
+    setChartForm({ clientId, label: t('admin.chartDefaultLabel'), points: [] });
+    if (!db || !clientId) return;
+    const snapshot = await getDoc(doc(db, 'progressCharts', clientId));
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      setChartForm({ clientId, label: data.label || t('admin.chartDefaultLabel'), points: data.points || [] });
+    }
+  }
+
+  function addChartPoint() {
+    setChartForm((current) => ({ ...current, points: [...current.points, { date: '', value: '' }] }));
+  }
+
+  function updateChartPoint(index, field, value) {
+    setChartForm((current) => ({
+      ...current,
+      points: current.points.map((point, i) => (i === index ? { ...point, [field]: value } : point))
+    }));
+  }
+
+  function removeChartPoint(index) {
+    setChartForm((current) => ({ ...current, points: current.points.filter((_, i) => i !== index) }));
+  }
+
+  async function saveChart(event) {
+    event.preventDefault();
+    if (!chartForm.clientId || !db) return;
+    setChartStatus('');
+    await setDoc(
+      doc(db, 'progressCharts', chartForm.clientId),
+      { label: chartForm.label, points: chartForm.points, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    setChartStatus(t('admin.saved'));
   }
 
   async function activateClient(client) {
     if (!db) return;
     await updateDoc(doc(db, 'users', client.id), { subscriptionStatus: 'active', updatedAt: serverTimestamp() });
     setClients((current) => current.map((item) => (item.id === client.id ? { ...item, subscriptionStatus: 'active' } : item)));
+  }
+
+  async function pauseClient(client) {
+    if (!db) return;
+    await updateDoc(doc(db, 'users', client.id), { subscriptionStatus: 'paused', updatedAt: serverTimestamp() });
+    setClients((current) => current.map((item) => (item.id === client.id ? { ...item, subscriptionStatus: 'paused' } : item)));
+  }
+
+  async function removeClient(client) {
+    if (!db) return;
+    if (!window.confirm(t('admin.confirmRemove'))) return;
+    await deleteDoc(doc(db, 'users', client.id));
+    setClients((current) => current.filter((item) => item.id !== client.id));
   }
 
   return (
@@ -1055,14 +1490,27 @@ function AdminPanel({ language, onGo, t }) {
                 <div className="client-row">
                   <div>
                     <strong>{client.displayName || t('admin.unknownClient')}</strong>
-                    <span>{client.subscriptionStatus || 'pending'}</span>
+                    <span>
+                      {t(`admin.status.${client.subscriptionStatus || 'pending'}`, client.subscriptionStatus || 'pending')}
+                      {client.packageId ? ` · ${getPackageText(t, client.packageId, overrides, language).name}` : ''}
+                    </span>
                   </div>
                   <div className="reservation-actions">
-                    <button className="icon-button" type="button" onClick={() => toggleClientProgress(client)}>
+                    <button className="icon-button" type="button" onClick={() => toggleClientProgress(client)} title={t('admin.viewCheckins')}>
                       <BarChart3 size={16} />
                     </button>
-                    <button type="button" onClick={() => activateClient(client)}>
-                      <Check size={16} />
+                    {client.subscriptionStatus !== 'active' && (
+                      <button type="button" onClick={() => activateClient(client)} title={t('admin.activate')}>
+                        <Check size={16} />
+                      </button>
+                    )}
+                    {client.subscriptionStatus === 'active' && (
+                      <button className="icon-button" type="button" onClick={() => pauseClient(client)} title={t('admin.pause')}>
+                        <Lock size={16} />
+                      </button>
+                    )}
+                    <button className="icon-button danger" type="button" onClick={() => removeClient(client)} title={t('admin.remove')}>
+                      <X size={16} />
                     </button>
                   </div>
                 </div>
@@ -1099,35 +1547,34 @@ function AdminPanel({ language, onGo, t }) {
           ) : (
             <div className="client-list">
               {reservations.map((reservation) => (
-                <ReservationRow key={reservation.id} reservation={reservation} t={t} onConfirm={confirmReservation} />
+                <ReservationRow key={reservation.id} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
               ))}
             </div>
           )}
         </section>
 
-        <section className="tool-panel">
+        <section className="tool-panel wide">
           <div className="panel-title">
             <ImageUp size={20} />
             <h2>{t('admin.gallery')}</h2>
           </div>
-          <form className="admin-form" onSubmit={saveTransformation}>
-            <input placeholder={t('admin.clientName')} value={galleryForm.name} onChange={(event) => setGalleryForm({ ...galleryForm, name: event.target.value })} />
-            <input placeholder={t('admin.duration')} value={galleryForm.duration} onChange={(event) => setGalleryForm({ ...galleryForm, duration: event.target.value })} />
-            <input placeholder={t('admin.package')} value={galleryForm.packageId} onChange={(event) => setGalleryForm({ ...galleryForm, packageId: event.target.value })} />
-            <textarea placeholder={t('admin.caption')} value={galleryForm.caption} onChange={(event) => setGalleryForm({ ...galleryForm, caption: event.target.value })} />
-            <label>
-              {t('admin.before')}
-              <input type="file" accept="image/*" onChange={(event) => setGalleryForm({ ...galleryForm, before: event.target.files?.[0] })} />
-            </label>
-            <label>
-              {t('admin.after')}
-              <input type="file" accept="image/*" onChange={(event) => setGalleryForm({ ...galleryForm, after: event.target.files?.[0] })} />
-            </label>
-            <button className="primary-action compact" type="submit">
-              <Upload size={18} />
-              {uploading ? t('admin.uploading') : t('admin.save')}
-            </button>
-          </form>
+          <p className="admin-hint">{t('admin.galleryHint')}</p>
+          <div className="result-slots">
+            {['result1', 'result2', 'result3'].map((slotId, index) => (
+              <ResultSlotEditor
+                key={slotId}
+                slotId={slotId}
+                index={index}
+                live={liveResults[index]}
+                form={resultForms[slotId]}
+                t={t}
+                uploading={uploading}
+                onChange={(patch) => setResultForms((current) => ({ ...current, [slotId]: { ...current[slotId], ...patch } }))}
+                onSave={() => saveResultSlot(slotId)}
+                onClear={() => clearResultSlot(slotId)}
+              />
+            ))}
+          </div>
         </section>
 
         <section className="tool-panel">
@@ -1135,10 +1582,30 @@ function AdminPanel({ language, onGo, t }) {
             <Dumbbell size={20} />
             <h2>{t('admin.videos')}</h2>
           </div>
+          <p className="admin-hint">{t('admin.videosHint')}</p>
           <form className="admin-form" onSubmit={saveVideo}>
-            <input placeholder={t('admin.videoTitle')} value={videoForm.title} onChange={(event) => setVideoForm({ ...videoForm, title: event.target.value })} />
-            <input placeholder={t('admin.category')} value={videoForm.category} onChange={(event) => setVideoForm({ ...videoForm, category: event.target.value })} />
-            <input placeholder={t('admin.duration')} value={videoForm.duration} onChange={(event) => setVideoForm({ ...videoForm, duration: event.target.value })} />
+            <label>
+              {t('admin.videoTitle')}
+              <input value={videoForm.title} onChange={(event) => setVideoForm({ ...videoForm, title: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.category')}
+              <input placeholder={t('admin.categoryPlaceholder')} value={videoForm.category} onChange={(event) => setVideoForm({ ...videoForm, category: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.duration')}
+              <input placeholder={t('admin.durationPlaceholder')} value={videoForm.duration} onChange={(event) => setVideoForm({ ...videoForm, duration: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.package')}
+              <select value={videoForm.packageId} onChange={(event) => setVideoForm({ ...videoForm, packageId: event.target.value })}>
+                {packages.map((pkg) => (
+                  <option key={pkg.id} value={pkg.id}>
+                    {getPackageText(t, pkg.id, overrides, language).name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label>
               {t('admin.videoFile')}
               <input type="file" accept="video/*" onChange={(event) => setVideoForm({ ...videoForm, file: event.target.files?.[0] })} />
@@ -1148,6 +1615,112 @@ function AdminPanel({ language, onGo, t }) {
               {uploading ? t('admin.uploading') : t('admin.save')}
             </button>
           </form>
+          {adminVideos.length > 0 && (
+            <div className="client-list admin-video-list">
+              {adminVideos.map((video) => (
+                <article key={video.id} className="client-row">
+                  <div>
+                    <strong>{video.title}</strong>
+                    <span>
+                      {video.category} · {video.duration} · {getPackageText(t, video.packageId, overrides, language).name}
+                    </span>
+                  </div>
+                  <button className="icon-button danger" type="button" onClick={() => deleteVideo(video)} title={t('admin.deleteVideo')}>
+                    <Trash2 size={16} />
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="tool-panel">
+          <div className="panel-title">
+            <Utensils size={20} />
+            <h2>{t('admin.nutrition')}</h2>
+          </div>
+          <form className="admin-form" onSubmit={saveNutritionPlan}>
+            <select value={nutritionForm.clientId} onChange={(event) => loadClientPlan(event.target.value)}>
+              <option value="">{t('admin.selectClient')}</option>
+              {clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.displayName || t('admin.unknownClient')}
+                </option>
+              ))}
+            </select>
+            <textarea
+              placeholder={t('admin.nutritionPlaceholder')}
+              value={nutritionForm.body}
+              onChange={(event) => setNutritionForm({ ...nutritionForm, body: event.target.value })}
+              rows={6}
+              disabled={!nutritionForm.clientId}
+            />
+            <div className="result-slot-actions">
+              <button className="primary-action compact" type="submit" disabled={!nutritionForm.clientId}>
+                <Save size={18} />
+                {t('admin.save')}
+              </button>
+              <button className="icon-button danger" type="button" onClick={clearNutritionPlan} disabled={!nutritionForm.clientId} title={t('admin.clearPlan')}>
+                <Trash2 size={16} />
+              </button>
+            </div>
+            {nutritionStatus && <p className="form-status">{nutritionStatus}</p>}
+          </form>
+        </section>
+
+        <section className="tool-panel wide">
+          <div className="panel-title">
+            <BarChart3 size={20} />
+            <h2>{t('admin.chart')}</h2>
+          </div>
+          <p className="admin-hint">{t('admin.chartHint')}</p>
+          <form className="admin-form" onSubmit={saveChart}>
+            <select value={chartForm.clientId} onChange={(event) => loadClientChart(event.target.value)}>
+              <option value="">{t('admin.selectClient')}</option>
+              {clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.displayName || t('admin.unknownClient')}
+                </option>
+              ))}
+            </select>
+            {chartForm.clientId && (
+              <>
+                <label>
+                  {t('admin.chartLabel')}
+                  <input value={chartForm.label} onChange={(event) => setChartForm({ ...chartForm, label: event.target.value })} />
+                </label>
+                <div className="chart-points">
+                  {chartForm.points.map((point, index) => (
+                    <div className="chart-point-row" key={index}>
+                      <input
+                        placeholder={t('admin.chartDate')}
+                        value={point.date}
+                        onChange={(event) => updateChartPoint(index, 'date', event.target.value)}
+                      />
+                      <input
+                        placeholder={t('admin.chartValue')}
+                        type="number"
+                        value={point.value}
+                        onChange={(event) => updateChartPoint(index, 'value', event.target.value)}
+                      />
+                      <button className="icon-button danger" type="button" onClick={() => removeChartPoint(index)}>
+                        <X size={16} />
+                      </button>
+                    </div>
+                  ))}
+                  <button className="switch-button" type="button" onClick={addChartPoint}>
+                    + {t('admin.chartAddPoint')}
+                  </button>
+                </div>
+                {chartForm.points.length > 0 && <ProgressChart label={chartForm.label} points={chartForm.points} />}
+                <button className="primary-action compact" type="submit">
+                  <Save size={18} />
+                  {t('admin.save')}
+                </button>
+                {chartStatus && <p className="form-status">{chartStatus}</p>}
+              </>
+            )}
+          </form>
         </section>
 
         <section className="tool-panel">
@@ -1156,20 +1729,33 @@ function AdminPanel({ language, onGo, t }) {
             <h2>{t('admin.packages')}</h2>
           </div>
           <form className="admin-form" onSubmit={savePackage}>
-            <select value={packageForm.id} onChange={(event) => setPackageForm({ ...packageForm, id: event.target.value })}>
-              {packages.map((pkg) => (
-                <option key={pkg.id} value={pkg.id}>
-                  {getPackageText(t, pkg.id).name}
-                </option>
-              ))}
-            </select>
-            <input type="number" value={packageForm.price} onChange={(event) => setPackageForm({ ...packageForm, price: event.target.value })} />
-            <input value={packageForm.enName} onChange={(event) => setPackageForm({ ...packageForm, enName: event.target.value })} />
-            <input value={packageForm.arName} onChange={(event) => setPackageForm({ ...packageForm, arName: event.target.value })} />
+            <label>
+              {t('admin.selectPackage')}
+              <select value={packageForm.id} onChange={(event) => selectPackage(event.target.value)}>
+                {packages.map((pkg) => (
+                  <option key={pkg.id} value={pkg.id}>
+                    {getPackageText(t, pkg.id, overrides, language).name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('admin.priceLabel')}
+              <input type="number" value={packageForm.price} onChange={(event) => setPackageForm({ ...packageForm, price: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.nameEnLabel')}
+              <input value={packageForm.enName} onChange={(event) => setPackageForm({ ...packageForm, enName: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.nameArLabel')}
+              <input value={packageForm.arName} onChange={(event) => setPackageForm({ ...packageForm, arName: event.target.value })} />
+            </label>
             <button className="primary-action compact" type="submit">
               <Save size={18} />
               {t('admin.save')}
             </button>
+            {packageStatus && <p className="form-status">{packageStatus}</p>}
           </form>
         </section>
       </div>

@@ -9,6 +9,7 @@ import {
   hasFirebaseConfig,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   serverTimestamp,
   setDoc,
   signInWithEmailAndPassword,
@@ -113,6 +114,11 @@ export function AuthProvider({ children }) {
           await sendEmailVerification(auth.currentUser);
         }
       },
+
+     async resetPassword(email) {
+        await sendPasswordResetEmail(auth, email);
+      },
+
       async loginWithGoogle() {
         setAuthError('');
         const credentials = await signInWithPopup(auth, googleProvider);

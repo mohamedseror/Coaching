@@ -156,8 +156,8 @@ a {
 }
 
 .admin-link {
-  background: rgba(75, 49, 77, 0.08);
-  color: var(--plum);
+  background: #8f1502;
+  color: #fff;
 }
 
 .text-button,
@@ -869,6 +869,120 @@ form,
   gap: 14px;
 }
 
+.result-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 18px;
+}
+
+.result-slot {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid rgba(42, 33, 24, 0.14);
+  background: var(--paper);
+}
+
+.result-slot-title {
+  margin: 0;
+  color: var(--deep);
+  font-weight: 900;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+}
+
+.result-slot-previews {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.result-slot-preview {
+  aspect-ratio: 3 / 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--mist);
+  border: 1px solid rgba(42, 33, 24, 0.12);
+  overflow: hidden;
+}
+
+.result-slot-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.result-slot-preview span {
+  color: var(--muted);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+}
+
+.result-slot label {
+  font-size: 0.82rem;
+}
+
+.result-slot-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block-start: 4px;
+}
+
+.chart-points {
+  display: grid;
+  gap: 8px;
+}
+
+.chart-point-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.chart-point-row input {
+  width: 100%;
+}
+
+.progress-chart {
+  padding: 16px;
+  background: var(--paper);
+  border: 1px solid rgba(42, 33, 24, 0.14);
+}
+
+.progress-chart-title {
+  margin: 0 0 10px;
+  color: var(--deep);
+  font-weight: 900;
+  font-size: 0.9rem;
+}
+
+.progress-chart-svg {
+  width: 100%;
+  height: 160px;
+  overflow: visible;
+}
+
+.progress-chart-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block-start: 10px;
+}
+
+.progress-chart-labels span {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.admin-video-list {
+  margin-block-start: 16px;
+}
+
 label,
 fieldset {
   display: grid;
@@ -885,6 +999,23 @@ fieldset {
 
 legend {
   margin-block-end: 8px;
+}
+
+.phone-input {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+
+.phone-input select {
+  width: auto;
+  min-width: 96px;
+}
+
+.field-hint {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 500;
 }
 
 input,
@@ -991,6 +1122,13 @@ textarea:focus {
   color: var(--muted);
   font-size: 0.8rem;
   font-style: italic;
+}
+
+.no-account-hint {
+  display: block;
+  margin-block-start: 6px;
+  color: var(--danger);
+  font-size: 0.78rem;
 }
 
 .checkout-followup {
@@ -1146,10 +1284,54 @@ textarea:focus {
   grid-template-columns: 42px 1fr auto;
   gap: 12px;
   align-items: center;
+  width: 100%;
   min-height: 86px;
   padding: 12px;
   border: 1px solid rgba(18, 60, 58, 0.13);
   background: var(--paper);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.video-row:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.video-row-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.video-player-wrap {
+  position: relative;
+  margin-block-start: -1px;
+  border: 1px solid rgba(18, 60, 58, 0.13);
+  border-block-start: 0;
+  background: #000;
+}
+
+.video-player-wrap video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+}
+
+.video-watermark {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 14px;
+  padding: 4px 10px;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  user-select: none;
 }
 
 .play-token {
@@ -1657,4 +1839,40 @@ textarea:focus {
   .rhythm-list article {
     grid-template-columns: 1fr;
   }
+}
+.subscription-pill.rejected {
+  background: var(--danger);
+  color: var(--paper);
+  border-color: var(--danger);
+}
+
+.admin-hint {
+  margin: -6px 0 14px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.icon-button.danger {
+  color: var(--danger);
+  border-color: rgba(159, 61, 61, 0.35);
+}
+
+.icon-button.danger:hover {
+  background: rgba(159, 61, 61, 0.12);
+}
+.dashboard-history {
+  margin-block-start: 18px;
+  padding: 0;
+}
+.forgot-password-link {
+  align-self: flex-start;
+  margin-block-start: -8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--moss);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: underline;
 }

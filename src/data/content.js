@@ -36,35 +36,22 @@ export const stats = [
 
 export const fallbackTransformations = [
   {
-    id: 'nour',
-    name: 'Nour',
-    duration: '12 weeks',
-    packageId: 'Momentum',
+    id: 'result1',
     caption: 'Moved from late-night stress eating to a steady training and meal rhythm.',
     beforePath: before1,
-    afterPath: after1,
+    afterPath: after1
   },
   {
-    id: 'omar',
-    name: 'Omar',
-    duration: '16 weeks',
-    packageId: 'Ascension',
+    id: 'result2',
     caption: 'Rebuilt morning structure while balancing a demanding sales role.',
-    beforePath: 'public/transformations/omar-before.jpg',
-    afterPath: 'public/transformations/omar-after.jpg',
     beforePath: before2,
-    afterPath: after2,
+    afterPath: after2
   },
   {
-    id: 'laila',
-    name: 'Laila',
-    duration: '10 weeks',
-    packageId: 'Foundation',
+    id: 'result3',
     caption: 'Created a realistic walking, protein, and journaling routine after burnout.',
-    beforePath: 'public/transformations/laila-before.jpg',
-    afterPath: 'public/transformations/laila-after.jpg',
     beforePath: before3,
-    afterPath: after3,
+    afterPath: after3
   }
 ];
 
