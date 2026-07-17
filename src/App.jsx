@@ -1,0 +1,2191 @@
+import React, { useCallback, useEffect, useId, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  Check,
+  ChevronRight,
+  CircleDollarSign,
+  Dumbbell,
+  Flame,
+  Globe2,
+  ImageUp,
+  LayoutDashboard,
+  Lock,
+  LogIn,
+  LogOut,
+  MessageCircle,
+  Play,
+  Plus,
+  Save,
+  Shield,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserRound,
+  Utensils,
+  Video,
+  X
+} from 'lucide-react';
+import { useAuth } from './providers/AuthProvider.jsx';
+import { useLanguage } from './providers/LanguageProvider.jsx';
+import {
+  addDoc,
+  collection,
+  db,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  hasFirebaseConfig,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where
+} from './firebase';
+import { uploadToCloudinary } from './cloudinary.js';
+import { contactInfo, fallbackTransformations, fallbackVideos, packages, paymentDetails, paymentMethods, stats } from './data/content.js';
+import { useFirestoreCollection, usePackageOverrides, usePublicResults, useStorageUrl } from './hooks/useFirestoreCollection.js';
+import coachPhoto from './assets/coachphoto.jpg';
+import enTranslations from './i18n/en.json';
+import arTranslations from './i18n/ar.json';
+import { PhoneInput } from "react-international-phone";
+import "react-international-phone/style.css";
+
+const formatEgp = (value, language) =>
+  new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
+    style: 'currency',
+    currency: 'EGP',
+    maximumFractionDigits: 0
+  }).format(value);
+
+const getPackageText = (t, id, overrides, language) => {
+  const base = t(`packages.items.${id}`);
+  const override = overrides?.[id];
+  const overrideName = override?.translations?.[language]?.name;
+  return overrideName ? { ...base, name: overrideName } : base;
+};
+
+const getPackagePrice = (pkg, overrides) => {
+  const override = overrides?.[pkg.id];
+  return override?.price != null ? override.price : pkg.price;
+};
+
+const getPackageOriginalPrice = (pkg, overrides) => {
+  const override = overrides?.[pkg.id];
+  if (override && Object.prototype.hasOwnProperty.call(override, 'originalPrice')) {
+    return override.originalPrice != null && override.originalPrice !== '' ? Number(override.originalPrice) : null;
+  }
+  return pkg.originalPrice || null;
+};
+
+const metricPresets = [
+  { id: 'weight', labelKey: 'admin.metricWeight', unit: 'kg', color: '#123c3a', direction: 'down' },
+  { id: 'waist', labelKey: 'admin.metricWaist', unit: 'cm', color: '#4b314d', direction: 'down' },
+  { id: 'bodyFat', labelKey: 'admin.metricBodyFat', unit: '%', color: '#9f3d3d', direction: 'down' },
+  { id: 'calories', labelKey: 'admin.metricCalories', unit: 'kcal', color: '#a89254', direction: 'neutral' },
+  { id: 'protein', labelKey: 'admin.metricProtein', unit: 'g', color: '#65724a', direction: 'up' },
+  { id: 'steps', labelKey: 'admin.metricSteps', unit: 'steps', color: '#276b73', direction: 'up' },
+  { id: 'sleep', labelKey: 'admin.metricSleep', unit: 'h', color: '#3f5d9a', direction: 'up' },
+  { id: 'water', labelKey: 'admin.metricWater', unit: 'L', color: '#348ca3', direction: 'up' },
+  { id: 'energy', labelKey: 'admin.metricEnergy', unit: '/10', color: '#7b5aa6', direction: 'up' }
+];
+
+const getMetricPreset = (id) => metricPresets.find((metric) => metric.id === id) || metricPresets[0];
+
+const createMetricFromPreset = (presetId, t) => {
+  const preset = getMetricPreset(presetId);
+  return {
+    id: `${preset.id}-${Date.now()}`,
+    type: preset.id,
+    label: t(preset.labelKey, preset.id),
+    unit: preset.unit,
+    color: preset.color,
+    direction: preset.direction,
+    goal: '',
+    points: []
+  };
+};
+
+const normalizeChartPoints = (points = []) =>
+  points
+    .map((point) => {
+      const numericValue = Number.parseFloat(point.value);
+      return {
+        date: String(point.date || '').trim(),
+        note: String(point.note || '').trim(),
+        value: Number.isFinite(numericValue) ? numericValue : null
+      };
+    })
+    .filter((point) => point.value != null);
+
+const normalizeChartMetric = (metric, index = 0, t = (path, fallback) => fallback || path) => {
+  const preset = getMetricPreset(metric?.type || metric?.id || 'weight');
+  const numericGoal = Number.parseFloat(metric?.goal);
+  return {
+    id: metric?.id || `${preset.id}-${index}`,
+    type: metric?.type || preset.id,
+    label: metric?.label || t(preset.labelKey, preset.id),
+    unit: metric?.unit ?? preset.unit,
+    color: metric?.color || preset.color,
+    direction: metric?.direction || preset.direction,
+    goal: Number.isFinite(numericGoal) ? numericGoal : '',
+    points: normalizeChartPoints(metric?.points)
+  };
+};
+
+const normalizeProgressChart = (chart, t = (path, fallback) => fallback || path) => {
+  if (!chart) return { title: '', metrics: [] };
+  const metrics = Array.isArray(chart.metrics) && chart.metrics.length
+    ? chart.metrics.map((metric, index) => normalizeChartMetric(metric, index, t)).filter((metric) => metric.points.length)
+    : [
+        normalizeChartMetric(
+          {
+            id: 'weight-legacy',
+            type: 'weight',
+            label: chart.label || t('admin.chartDefaultLabel'),
+            points: chart.points || []
+          },
+          0,
+          t
+        )
+      ].filter((metric) => metric.points.length);
+  return {
+    title: chart.title || chart.label || t('admin.chartDefaultTitle', t('dashboard.myChart')),
+    metrics
+  };
+};
+
+const formatChartValue = (value, language = 'en') =>
+  new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
+    maximumFractionDigits: 1
+  }).format(value);
+
+const formatMetricValue = (value, unit, language) => `${formatChartValue(value, language)}${unit ? ` ${unit}` : ''}`;
+
+function App() {
+  const { t, language, dir, setLanguage } = useLanguage();
+  const { user, isAdmin, logout } = useAuth();
+  const [view, setView] = useState('home');
+  const [selectedPackage, setSelectedPackage] = useState('momentum');
+  const [authOpen, setAuthOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [pendingCheckout, setPendingCheckout] = useState(null);
+  const [showIntro, setShowIntro] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const packageOverrides = usePackageOverrides();
+
+  useEffect(() => {
+    if (!showIntro) return undefined;
+    const timer = window.setTimeout(() => setShowIntro(false), 3400);
+    return () => window.clearTimeout(timer);
+  }, [showIntro]);
+
+  const goTo = (target) => {
+    if (target === 'dashboard' && !user) {
+      setAuthOpen(true);
+      return;
+    }
+    setView(target);
+    if (target === 'home') window.setTimeout(() => document.getElementById('home')?.scrollIntoView({ behavior: 'smooth' }), 0);
+  };
+
+  const openAuth = () => setAuthOpen(true);
+
+  const startCheckout = (packageId) => {
+    setSelectedPackage(packageId);
+    if (!user) {
+      setAuthOpen(true);
+      setPendingCheckout(packageId);
+      return;
+    }
+    setCheckoutOpen(true);
+  };
+
+  return (
+    <div className="app-shell" data-dir={dir}>
+      {showIntro && <BrandIntro />}
+      <Nav
+        isAdmin={isAdmin}
+        language={language}
+        onAuth={openAuth}
+        onGo={goTo}
+        onLanguage={setLanguage}
+        onLogout={logout}
+        t={t}
+        user={user}
+        view={view}
+      />
+
+      {view === 'dashboard' ? (
+        <Dashboard t={t} language={language} onGo={goTo} />
+      ) : view === 'admin' ? (
+        <AdminPanel t={t} language={language} onGo={goTo} overrides={packageOverrides} />
+      ) : (
+        <main>
+          <Hero t={t} onCheckout={() => startCheckout('momentum')} />
+          <About t={t} />
+          <Packages t={t} language={language} onCheckout={startCheckout} overrides={packageOverrides} />
+          <Gallery t={t} />
+          <HowItWorks t={t} />
+        </main>
+      )}
+
+      {checkoutOpen && (
+        <Modal onClose={() => setCheckoutOpen(false)} labelledBy="checkout-title">
+          <Checkout
+            t={t}
+            language={language}
+            selectedPackage={selectedPackage}
+            setSelectedPackage={setSelectedPackage}
+            onClose={() => setCheckoutOpen(false)}
+            overrides={packageOverrides}
+          />
+        </Modal>
+      )}
+
+      {authOpen && !user && (
+        <Modal onClose={() => setAuthOpen(false)} labelledBy="auth-title">
+          <AuthSection
+            t={t}
+            setOpen={setAuthOpen}
+            onDashboard={() => {
+              if (pendingCheckout) {
+                setCheckoutOpen(true);
+                setPendingCheckout(null);
+              } else {
+                setView('dashboard');
+              }
+            }}
+          />
+        </Modal>
+      )}
+
+      <Footer t={t} />
+      <WhatsAppButton t={t} />
+    </div>
+  );
+}
+
+function Modal({ children, labelledBy, onClose }) {
+  useEffect(() => {
+    const handleKey = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = '';
+    };
+  }, [onClose]);
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button className="modal-close" type="button" onClick={onClose} aria-label="Close">
+          <X size={20} />
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function BrandIntro() {
+  return (
+    <div className="brand-intro" aria-hidden="true">
+      <div className="intro-orbit">
+        <span />
+        <span />
+      </div>
+      <div className="intro-mark">E/M</div>
+      <div className="intro-wordmark">
+        <strong>Elevate</strong>
+        <span>with Malek</span>
+      </div>
+    </div>
+  );
+}
+
+function WhatsAppButton({ t }) {
+  return (
+    <a
+      className="whatsapp-fab"
+      href={contactInfo.whatsappLink}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={t('footer.whatsapp')}
+      title={t('footer.whatsapp')}
+    >
+      <MessageCircle size={26} />
+    </a>
+  );
+}
+
+function Nav({ isAdmin, language, onAuth, onGo, onLanguage, onLogout, t, user, view }) {
+  const navItems = [
+    ['home', t('nav.home')],
+    ['about', t('nav.about')],
+    ['packages', t('nav.packages')],
+    ['gallery', t('nav.gallery')]
+  ];
+
+  const handleAnchor = (id) => {
+    onGo('home');
+    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 20);
+  };
+
+  return (
+    <header className="site-header">
+      <button className="brand-mark" type="button" onClick={() => onGo('home')} aria-label="Elevate with Malek">
+        <span className="brand-symbol">E/M</span>
+        <span>
+          <strong>Elevate</strong>
+          <small>with Malek</small>
+        </span>
+      </button>
+
+      <nav className="main-nav" aria-label="Primary navigation">
+        {navItems.map(([id, label]) => (
+          <button type="button" key={id} onClick={() => handleAnchor(id)} className={view === id ? 'active' : ''}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="nav-actions">
+        <button className="icon-button" type="button" onClick={() => onLanguage(language === 'ar' ? 'en' : 'ar')} title="Language">
+          <Globe2 size={18} />
+          <span>{language === 'ar' ? 'EN' : 'AR'}</span>
+        </button>
+        {user && (
+          <button className="icon-button" type="button" onClick={() => onGo('dashboard')}>
+            <LayoutDashboard size={18} />
+            <span>{t('nav.dashboard')}</span>
+          </button>
+        )}
+        {isAdmin && (
+          <button className="icon-button admin-link" type="button" onClick={() => onGo('admin')}>
+            <Shield size={18} />
+            <span>{t('nav.admin')}</span>
+          </button>
+        )}
+        {user ? (
+          <button className="text-button" type="button" onClick={onLogout}>
+            <LogOut size={18} />
+            {t('nav.signout')}
+          </button>
+        ) : (
+          <button className="text-button dark" type="button" onClick={onAuth}>
+            <LogIn size={18} />
+            {t('nav.signin')}
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}
+
+function Hero({ t, onCheckout }) {
+  const markers = t('hero.markers', []);
+  return (
+    <section id="home" className="hero-section">
+      <div className="hero-copy">
+        <p className="eyebrow">{t('hero.eyebrow')}</p>
+        <h1>{t('hero.title')}</h1>
+        <p className="hero-body">{t('hero.body')}</p>
+        <div className="hero-actions">
+          <button className="primary-action angular" type="button" onClick={onCheckout}>
+            <Sparkles size={20} />
+            {t('hero.primary')}
+          </button>
+          <a className="quiet-link" href="#gallery">
+            {t('hero.secondary')}
+            <ChevronRight className="logical-chevron" size={18} />
+          </a>
+        </div>
+      </div>
+
+      <div className="elevation-visual" aria-label={t('hero.visualTitle')}>
+        <div className="feature-card">
+          <span className="feature-quote-mark">“</span>
+          <p className="feature-quote">{t('hero.pullQuote')}</p>
+          <div className="feature-attribution">
+            <span className="feature-line" />
+            <div>
+              <strong>{t('hero.pullName')}</strong>
+              <span>{t('hero.pullRole')}</span>
+            </div>
+          </div>
+        </div>
+        <div className="marker-row">
+          {markers.map((marker) => (
+            <span key={marker}>{marker}</span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function About({ t }) {
+  return (
+    <section id="about" className="section about-section">
+      <div className="section-heading">
+        <p className="eyebrow">{t('about.eyebrow')}</p>
+        <h2>{t('about.title')}</h2>
+      </div>
+      <div className="about-grid">
+        <div className="coach-card">
+          <div className="portrait-frame">
+            <img
+              src={coachPhoto}
+              alt="Coach Malek"
+              onError={(event) => {
+                event.currentTarget.style.display = 'none';
+                event.currentTarget.nextSibling.style.display = 'block';
+              }}
+            />
+            <span>Malek</span>
+          </div>
+          <blockquote>{t('about.quote')}</blockquote>
+        </div>
+        <div className="about-copy">
+          <p>{t('about.body')}</p>
+          <div className="stats-grid">
+            {stats.map((stat) => (
+              <div className="stat-tile" key={stat.key}>
+                <strong>{stat.value}</strong>
+                <span>{t(`about.stats.${stat.key}`)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Packages({ t, language, onCheckout, overrides }) {
+  return (
+    <section id="packages" className="section packages-section">
+      <div className="section-heading narrow">
+        <p className="eyebrow">{t('packages.eyebrow')}</p>
+        <h2>{t('packages.title')}</h2>
+      </div>
+      <div className="package-grid">
+        {packages.map((pkg) => {
+          const text = getPackageText(t, pkg.id, overrides, language);
+          const price = getPackagePrice(pkg, overrides);
+          const originalPrice = getPackageOriginalPrice(pkg, overrides);
+          return (
+            <article className={`package-card interactive-card ${pkg.popular ? 'popular' : ''} ${pkg.accent}`} key={pkg.id}>
+              {pkg.popular && <span className="popular-badge">{t('packages.popular')}</span>}
+              <div>
+                <h3>{text.name}</h3>
+                <p>{text.tagline}</p>
+              </div>
+              <div className="price-line">
+                {originalPrice && originalPrice > price && <del>{formatEgp(originalPrice, language)}</del>}
+                <strong>{formatEgp(price, language)}</strong>
+                <span>{t('packages.monthly')}</span>
+              </div>
+              <ul>
+                {text.features.map((feature) => (
+                  <li key={feature}>
+                    <Check size={18} />
+                    <span>{feature}</span>
+                  </li>
+                ))}
+              </ul>
+              <button className="package-action" type="button" onClick={() => onCheckout(pkg.id)}>
+                {t('packages.cta')}
+                <ArrowRight className="logical-arrow" size={18} />
+              </button>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Gallery({ t }) {
+  const results = usePublicResults(fallbackTransformations);
+  return (
+    <section id="gallery" className="section gallery-section">
+      <div className="section-heading split">
+        <div>
+          <p className="eyebrow">{t('gallery.eyebrow')}</p>
+          <h2>{t('gallery.title')}</h2>
+        </div>
+        <p>{t('gallery.body')}</p>
+      </div>
+      <div className="transformation-grid">
+        {results.map((item) => (
+          <TransformationCard item={item} key={item.id} t={t} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function TransformationCard({ item, t }) {
+  const beforeUrl = useStorageUrl(item.beforePath || item.beforeUrl);
+  const afterUrl = useStorageUrl(item.afterPath || item.afterUrl);
+  return (
+    <article className="transformation-card">
+      <div className="before-after">
+        <ImagePanel src={beforeUrl} label={t('gallery.before')} />
+        <ImagePanel src={afterUrl} label={t('gallery.after')} after />
+      </div>
+      {item.caption && (
+        <div className="transformation-copy">
+          <p>{item.caption}</p>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function ImagePanel({ after, label, src }) {
+  return (
+    <div className={`image-panel ${after ? 'after' : 'before'}`}>
+      {src ? <img src={src} alt={label} /> : <span>{label}</span>}
+    </div>
+  );
+}
+
+function HowItWorks({ t }) {
+  const items = t('how.items', []);
+  return (
+    <section className="section how-section">
+      <div className="section-heading narrow">
+        <p className="eyebrow">{t('how.eyebrow')}</p>
+        <h2>{t('how.title')}</h2>
+      </div>
+      <div className="rhythm-list">
+        {items.map((item, index) => (
+          <article key={item.title}>
+            <span className="rhythm-dot">{index + 1}</span>
+            <div>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPackage, t }) {
+  const { profile, user } = useAuth();
+  const [method, setMethod] = useState('instapay');
+  const [notes, setNotes] = useState('');
+  const [name, setName] = useState(profile?.displayName || '');
+  const [phone, setPhone] = useState("");   
+  const [receipt, setReceipt] = useState(null);
+  const [status, setStatus] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const currentPackage = packages.find((pkg) => pkg.id === selectedPackage) || packages[1];
+  const text = getPackageText(t, currentPackage.id, overrides, language);
+  const price = getPackagePrice(currentPackage, overrides);
+
+  async function submitReservation(event) {
+    event.preventDefault();
+    setStatus('');
+    setSubmitError('');
+
+    if (!phone) {
+      setSubmitError(t('checkout.phoneInvalid'));
+      return;
+    }
+    if (!receipt) {
+      setSubmitError(t('checkout.receiptRequired'));
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (!db) throw new Error(t('checkout.notConfigured'));
+
+      const receiptPath = await uploadToCloudinary(receipt, 'image', 'receipts');
+      const fullContact = `+${phone}`;
+
+      await addDoc(collection(db, 'checkoutReservations'), {
+        name,
+        contact: fullContact,
+        userId: user?.uid || null,
+        packageId: selectedPackage,
+        paymentMethod: method,
+        notes,
+        receiptPath,
+        status: 'pending',
+        createdAt: serverTimestamp()
+      });
+
+      setStatus(t('checkout.success'));
+      setSubmitted(true);
+    } catch (err) {
+      setSubmitError(err.message === t('checkout.notConfigured') ? err.message : t('checkout.submitError'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="checkout-panel modal-content">
+      <div>
+        <p className="eyebrow">{t('checkout.eyebrow')}</p>
+        <h2 id="checkout-title">{t('checkout.title')}</h2>
+        <p>{t('checkout.body')}</p>
+        <ol className="checkout-steps">
+          <li>{t('checkout.step1')}</li>
+          <li>{t('checkout.step2')}</li>
+          <li>{t('checkout.step3')}</li>
+        </ol>
+        <div className="checkout-summary">
+          <span>{t('checkout.selected')}</span>
+          <strong>
+            {text.name} · {formatEgp(price, language)}
+          </strong>
+        </div>
+      </div>
+
+      {!submitted ? (
+        <form className="checkout-form" onSubmit={submitReservation}>
+          <label>
+            {t('checkout.selected')}
+            <select value={selectedPackage} onChange={(event) => setSelectedPackage(event.target.value)}>
+              {packages.map((pkg) => (
+                <option value={pkg.id} key={pkg.id}>
+                  {getPackageText(t, pkg.id, overrides, language).name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t('checkout.name')}
+            <input value={name} onChange={(event) => setName(event.target.value)} required />
+          </label>
+          <label>
+            {t('checkout.contact')}
+            <PhoneInput
+              defaultCountry="eg"
+              value={phone}
+              onChange={setPhone}
+              enableSearch
+              inputProps={{
+                required: true,
+                name: "phone",
+              }}
+            />
+            <span className="field-hint">{t('checkout.phoneHint')}</span>
+          </label>
+          <fieldset>
+            <legend>{t('checkout.method')}</legend>
+            <div className="payment-grid">
+              {paymentMethods.map((item) => (
+                <button className={method === item ? 'selected' : ''} type="button" key={item} onClick={() => setMethod(item)}>
+                  <CircleDollarSign size={18} />
+                  <span>{t(`checkout.methods.${item}`)}</span>
+                </button>
+              ))}
+            </div>
+            {paymentDetails[method] && (
+              <div className="payment-detail-box">
+                <span>{t('checkout.sendTo')}</span>
+                <strong>{paymentDetails[method].label}: {paymentDetails[method].value}</strong>
+                {paymentDetails[method].qr && (
+                  <img className="payment-qr" src={paymentDetails[method].qr} alt={`${paymentDetails[method].label} QR code`} />
+                )}
+              </div>
+            )}
+          </fieldset>
+          <label>
+            {t('checkout.receipt')}
+            <input type="file" accept="image/*" onChange={(event) => setReceipt(event.target.files?.[0] || null)} />
+          </label>
+          <label>
+            {t('checkout.notes')}
+            <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t('checkout.notesPlaceholder')} />
+          </label>
+          <button className="send-btn" type="submit" disabled={submitting}>
+            <span className="svg-wrapper-1">
+              <span className="svg-wrapper">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22">
+                  <path fill="none" d="M0 0h24v24H0z"></path>
+                  <path
+                    fill="currentColor"
+                    d="M1.946 9.315c-.522-.174-.527-.455.01-.634l19.087-6.362c.529-.176.832.12.684.638l-5.454 19.086c-.15.529-.455.547-.679.045L12 14l6-8-8 6-8.054-2.685z"
+                  ></path>
+                </svg>
+              </span>
+            </span>
+            <span>{submitting ? t('checkout.processing') : t('checkout.submit')}</span>
+          </button>
+          {submitError && <p className="form-error">{submitError}</p>}
+        </form>
+      ) : (
+        <div className="checkout-success">
+          <p className="form-status">{status}</p>
+          <p className="checkout-followup">{t('checkout.followUp')}</p>
+          <button className="switch-button" type="button" onClick={onClose}>
+            {t('checkout.close')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const authErrorMap = {
+  'auth/invalid-credential': 'invalidCredential',
+  'auth/wrong-password': 'invalidCredential',
+  'auth/user-not-found': 'invalidCredential',
+  'auth/invalid-email': 'invalidEmail',
+  'auth/email-already-in-use': 'emailInUse',
+  'auth/weak-password': 'weakPassword',
+  'auth/too-many-requests': 'tooManyRequests',
+  'auth/unauthorized-domain': 'unauthorizedDomain',
+  'auth/popup-closed-by-user': 'popupClosed',
+  'auth/network-request-failed': 'network'
+};
+
+function friendlyAuthError(error, t) {
+  const key = authErrorMap[error?.code] || 'generic';
+  return t(`auth.errors.${key}`);
+}
+
+function AuthSection({ onDashboard, setOpen, t }) {
+  const auth = useAuth();
+  const [mode, setMode] = useState('login');
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [error, setError] = useState('');
+  const [resetStatus, setResetStatus] = useState('');
+
+  useEffect(() => {
+    if (auth.user) {
+      setOpen(false);
+      onDashboard();
+    }
+  }, [auth.user, onDashboard, setOpen]);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError('');
+    try {
+      if (!auth.configured) throw new Error(t('auth.configMissing'));
+      if (mode === 'login') await auth.login(form.email, form.password);
+      else await auth.signup(form.name, form.email, form.password);
+    } catch (err) {
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
+    }
+  }
+  async function handleForgotPassword() {
+    setError('');
+    setResetStatus('');
+    if (!form.email) {
+      setError(t('auth.emailNeededForReset'));
+      return;
+    }
+    try {
+      if (!auth.configured) throw new Error(t('auth.configMissing'));
+      await auth.resetPassword(form.email);
+      setResetStatus(t('auth.resetSent'));
+    } catch (err) {
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
+    }
+  }
+  async function handleGoogle() {
+    setError('');
+    try {
+      if (!auth.configured) throw new Error(t('auth.configMissing'));
+      await auth.loginWithGoogle();
+    } catch (err) {
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
+    }
+  }
+
+  return (
+    <div className="auth-panel modal-content">
+      <div>
+        <p className="eyebrow">{t('nav.signin')}</p>
+        <h2 id="auth-title">{t('auth.title')}</h2>
+        <p>{t('auth.subtitle')}</p>
+        {!hasFirebaseConfig && <p className="config-note">{t('auth.configMissing')}</p>}
+      </div>
+      <form onSubmit={handleSubmit} className="auth-form">
+        {mode === 'signup' && (
+          <label>
+            {t('auth.name')}
+            <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+          </label>
+        )}
+        <label>
+          {t('auth.email')}
+          <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
+        </label>
+        <label>
+          {t('auth.password')}
+          <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} />
+        </label>
+        {mode === 'login' && (
+          <button className="forgot-password-link" type="button" onClick={handleForgotPassword}>
+            {t('auth.forgotPassword')}
+          </button>
+        )}
+        {resetStatus && <p className="form-status">{resetStatus}</p>}
+        <button className="primary-action" type="submit">
+          <LogIn size={18} />
+          {mode === 'login' ? t('auth.login') : t('auth.signup')}
+        </button>
+        <button className="google-button" type="button" onClick={handleGoogle}>
+          <Globe2 size={18} />
+          {t('auth.google')}
+        </button>
+        <button className="switch-button" type="button" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
+          {mode === 'login' ? t('auth.switchToSignup') : t('auth.switchToLogin')}
+        </button>
+        {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
+      </form>
+    </div>
+  );
+}
+
+function Dashboard({ language, onGo, t }) {
+  const { user, profile, hasActiveSubscription, isAdmin, resendVerification } = useAuth();
+  const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
+  const videos = isAdmin ? allVideos : allVideos.filter((video) => !video.packageId || video.packageId === profile?.packageId);
+  const [nutritionPlan, setNutritionPlan] = useState('');
+  const [progress, setProgress] = useState({ weight: '', energy: '7', reflection: '' });
+  const [progressHistory, setProgressHistory] = useState([]);
+  const [myPhotos, setMyPhotos] = useState([]);
+  const [myChart, setMyChart] = useState(null);
+  const [status, setStatus] = useState('');
+  const [resendStatus, setResendStatus] = useState('');
+
+  const isPasswordAccount = user?.providerData?.[0]?.providerId === 'password';
+  const needsVerification = !isAdmin && isPasswordAccount && !user?.emailVerified;
+
+  async function handleResend() {
+    setResendStatus('');
+    try {
+      await resendVerification();
+      setResendStatus(t('dashboard.verificationSent'));
+    } catch {
+      setResendStatus(t('auth.errors.generic'));
+    }
+  }
+
+  const loadProgressHistory = useCallback(async () => {
+    if (!db || !user) return;
+    const snapshot = await getDocs(query(collection(db, 'progress'), where('userId', '==', user.uid)));
+    const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    setProgressHistory(rows);
+  }, [user]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPlan() {
+      if (!db || !user) return;
+      const snapshot = await getDoc(doc(db, 'nutritionPlans', user.uid));
+      if (!cancelled && snapshot.exists()) setNutritionPlan(snapshot.data().body || '');
+    }
+    async function loadPhotos() {
+      if (!db || !user) return;
+      const snapshot = await getDocs(query(collection(db, 'transformations'), where('userId', '==', user.uid)));
+      if (!cancelled) setMyPhotos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+    }
+    loadPlan();
+    loadPhotos();
+    loadProgressHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadProgressHistory, user]);
+
+  useEffect(() => {
+    if (!db || !user) {
+      setMyChart(null);
+      return undefined;
+    }
+    return onSnapshot(
+      doc(db, 'progressCharts', user.uid),
+      (snapshot) => {
+        setMyChart(snapshot.exists() ? snapshot.data() : null);
+      },
+      () => {
+        setMyChart(null);
+      }
+    );
+  }, [user]);
+
+  async function saveProgress(event) {
+    event.preventDefault();
+    setStatus('');
+    if (db && user) {
+      await addDoc(collection(db, 'progress'), {
+        userId: user.uid,
+        ...progress,
+        createdAt: serverTimestamp()
+      });
+      await loadProgressHistory();
+    }
+    setStatus(t('dashboard.saved'));
+  }
+
+  return (
+    <main className="section dashboard-view">
+      <button className="back-link" type="button" onClick={() => onGo('home')}>
+        <ArrowLeft size={16} />
+        {t('dashboard.backHome')}
+      </button>
+      <div className="dashboard-heading">
+        <div>
+          <p className="eyebrow">{profile?.displayName || t('dashboard.fallbackName')}</p>
+          <h1>{t('dashboard.title')}</h1>
+          <p>{t('dashboard.subtitle')}</p>
+        </div>
+        <span className={`subscription-pill ${hasActiveSubscription ? 'active' : ''}`}>
+          {hasActiveSubscription
+            ? profile?.packageId
+              ? `${t('dashboard.active')} · ${getPackageText(t, profile.packageId, {}, language).name}`
+              : t('dashboard.active')
+            : t('dashboard.inactive')}
+        </span>
+      </div>
+
+      {needsVerification ? (
+        <div className="verify-panel">
+          <Lock size={26} />
+          <h2>{t('dashboard.verifyTitle')}</h2>
+          <p>{t('dashboard.verifyBody')}</p>
+          <button className="primary-action compact" type="button" onClick={handleResend}>
+            {t('dashboard.resendVerification')}
+          </button>
+          {resendStatus && <p className="form-status">{resendStatus}</p>}
+        </div>
+      ) : !isAdmin && !hasActiveSubscription ? (
+        <div className="verify-panel">
+          <Lock size={26} />
+          <h2>{t('dashboard.pendingTitle')}</h2>
+          <p>{t('dashboard.pendingBody')}</p>
+          <button
+            className="primary-action compact"
+            type="button"
+            onClick={() => {
+              onGo('home');
+              window.setTimeout(() => document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' }), 20);
+            }}
+          >
+            {t('dashboard.pendingCta')}
+          </button>
+        </div>
+      ) : (
+      <div className="dashboard-grid">
+        <section className="tool-panel wide">
+          <div className="panel-title">
+            <Video size={20} />
+            <h2>{t('dashboard.videos')}</h2>
+          </div>
+          {!isAdmin && !hasActiveSubscription ? (
+            <div className="locked-state">
+              <Lock size={24} />
+              <p>{t('dashboard.locked')}</p>
+            </div>
+          ) : (
+            <div className="video-list">
+              {videos.map((video) => (
+                <VideoRow key={video.id} video={video} language={language} watermark={profile?.displayName || user?.email || ''} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="tool-panel">
+          <div className="panel-title">
+            <Utensils size={20} />
+            <h2>{t('dashboard.nutrition')}</h2>
+          </div>
+          <p className="nutrition-copy">{nutritionPlan || t('dashboard.planFallback')}</p>
+        </section>
+
+        {myPhotos.length > 0 && (
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <ImageUp size={20} />
+              <h2>{t('dashboard.myProgress')}</h2>
+            </div>
+            <div className="transformation-grid">
+              {myPhotos.map((item) => (
+                <TransformationCard item={item} key={item.id} t={t} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {normalizeProgressChart(myChart, t).metrics.length > 0 && (
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <BarChart3 size={20} />
+              <h2>{t('dashboard.myChart')}</h2>
+            </div>
+            <ProgressChart chart={myChart} language={language} t={t} />
+          </section>
+        )}
+
+        <section className="tool-panel">
+          <div className="panel-title">
+            <BarChart3 size={20} />
+            <h2>{t('dashboard.progress')}</h2>
+          </div>
+          <form className="progress-form" onSubmit={saveProgress}>
+            <label>
+              {t('dashboard.weight')}
+              <input value={progress.weight} onChange={(event) => setProgress({ ...progress, weight: event.target.value })} />
+            </label>
+            <label>
+              {t('dashboard.energy')}
+              <input type="range" min="1" max="10" value={progress.energy} onChange={(event) => setProgress({ ...progress, energy: event.target.value })} />
+            </label>
+            <label>
+              {t('dashboard.reflection')}
+              <textarea value={progress.reflection} onChange={(event) => setProgress({ ...progress, reflection: event.target.value })} />
+            </label>
+            <button className="primary-action compact" type="submit">
+              <Save size={18} />
+              {t('dashboard.save')}
+            </button>
+            {status && <p className="form-status">{status}</p>}
+          </form>
+          {progressHistory.length > 0 && (
+            <div className="client-progress-list dashboard-history">
+              <p className="admin-hint">{t('dashboard.history')}</p>
+              {progressHistory.map((entry) => (
+                <div className="progress-entry" key={entry.id}>
+                  <span>
+                    {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
+                  </span>
+                  {entry.reflection && <p>{entry.reflection}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+      )}
+    </main>
+  );
+}
+
+function VideoRow({ language, video, watermark }) {
+  const url = useStorageUrl(video.storagePath || video.videoPath);
+  const [playing, setPlaying] = useState(false);
+
+  return (
+    <article className="video-row-wrap">
+      <button className="video-row" type="button" onClick={() => setPlaying((current) => !current)} disabled={!url}>
+        <div className="play-token">
+          <Play size={18} />
+        </div>
+        <div>
+          <strong>{video.title}</strong>
+          <span>
+            {video.category} · {video.duration}
+          </span>
+        </div>
+        {url ? (
+          playing ? (
+            <ArrowLeft size={18} style={{ transform: 'rotate(-90deg)' }} />
+          ) : language === 'ar' ? (
+            <ArrowLeft size={18} />
+          ) : (
+            <ArrowRight size={18} />
+          )
+        ) : (
+          <Lock size={18} />
+        )}
+      </button>
+      {playing && url && (
+        <div className="video-player-wrap" onContextMenu={(event) => event.preventDefault()}>
+          <video
+            src={url}
+            controls
+            controlsList="nodownload noremoteplayback"
+            disablePictureInPicture
+            playsInline
+            autoPlay
+          />
+          {watermark && <span className="video-watermark">{watermark}</span>}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function ReservationRow({ reservation, t, onConfirm, onDelete, onReject }) {
+  const receiptUrl = useStorageUrl(reservation.receiptPath);
+  return (
+    <article className="client-row reservation-row">
+      <div>
+        <strong>{reservation.name || t('admin.unknownClient')}</strong>
+        <span>
+          {reservation.packageId} · {t(`checkout.methods.${reservation.paymentMethod}`, reservation.paymentMethod)}
+        </span>
+        {reservation.notes && <p className="reservation-notes">{reservation.notes}</p>}
+        {receiptUrl ? (
+          <a href={receiptUrl} target="_blank" rel="noopener noreferrer" className="receipt-thumb-link">
+            <img src={receiptUrl} alt={t('admin.receipt')} className="receipt-thumb" />
+            <span>{t('admin.viewReceipt')}</span>
+          </a>
+        ) : (
+          <span className="no-receipt">{t('admin.noReceipt')}</span>
+        )}
+        {!reservation.userId && <span className="no-account-hint">{t('admin.noAccountLinked')}</span>}
+      </div>
+      <div className="reservation-actions">
+        <span className={`subscription-pill ${reservation.status === 'confirmed' ? 'active' : reservation.status === 'rejected' ? 'rejected' : ''}`}>
+          {reservation.status === 'confirmed'
+            ? t('admin.confirmed')
+            : reservation.status === 'rejected'
+            ? t('admin.rejected')
+            : t('admin.pending')}
+        </span>
+        {reservation.contact && (
+          <a
+            className="icon-button"
+            href={`https://wa.me/${reservation.contact.replace(/\D/g, '')}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <MessageCircle size={16} />
+          </a>
+        )}
+        {reservation.status !== 'confirmed' && (
+          <button type="button" onClick={() => onConfirm(reservation)} title={t('admin.confirm')}>
+            <Check size={16} />
+          </button>
+        )}
+        {reservation.status !== 'rejected' && (
+          <button className="icon-button danger" type="button" onClick={() => onReject(reservation)} title={t('admin.reject')}>
+            <X size={16} />
+          </button>
+        )}
+        <button className="icon-button danger" type="button" onClick={() => onDelete(reservation)} title={t('admin.deleteReservation')}>
+          <Trash2 size={16} />
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function ProgressChart({ chart, label, language = 'en', metrics, points, t }) {
+  const normalized = normalizeProgressChart(chart || { title: label, metrics, points }, t);
+  const visibleMetrics = normalized.metrics;
+  if (visibleMetrics.length === 0) {
+    return <p className="nutrition-copy">{t ? t('dashboard.noChartData') : ''}</p>;
+  }
+  const latestRows = visibleMetrics
+    .map((metric) => {
+      const latest = metric.points[metric.points.length - 1];
+      const first = metric.points[0];
+      return latest ? { metric, latest, first } : null;
+    })
+    .filter(Boolean);
+
+  return (
+    <div className="progress-suite">
+      <div className="progress-suite-head">
+        <div>
+          <p className="progress-chart-title">{normalized.title || t('dashboard.myChart')}</p>
+          <p className="progress-chart-subtitle">{t('dashboard.chartOverview', 'Coaching metrics overview')}</p>
+        </div>
+        <span className="metric-count">{visibleMetrics.length} {t('dashboard.chartMetrics', 'metrics')}</span>
+      </div>
+      <div className="metric-summary-grid">
+        {latestRows.map(({ metric, latest, first }) => (
+          <div className="metric-summary" key={metric.id}>
+            <span style={{ '--metric-color': metric.color }}>{metric.label}</span>
+            <strong>{formatMetricValue(latest.value, metric.unit, language)}</strong>
+            <small>
+              {latest.date || t('dashboard.chartLatest', 'Latest')} · {latest.value > first.value ? '+' : ''}
+              {formatMetricValue(latest.value - first.value, metric.unit, language)}
+            </small>
+          </div>
+        ))}
+      </div>
+      <div className="metric-card-grid">
+        {visibleMetrics.map((metric) => (
+          <ProgressMetricCard key={metric.id} language={language} metric={metric} t={t} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProgressMetricCard({ language, metric, t }) {
+  const chartId = useId().replace(/:/g, '');
+  const validPoints = metric.points;
+  const values = validPoints.map((point) => point.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  const stepX = validPoints.length > 1 ? 100 / (validPoints.length - 1) : 0;
+  const coords = validPoints.map((point, i) => {
+    const x = validPoints.length > 1 ? i * stepX : 50;
+    const y = 88 - ((point.value - min) / range) * 76;
+    return { x, y };
+  });
+  const polyline = coords.map((c) => `${c.x},${c.y}`).join(' ');
+  const areaPath =
+    coords.length > 1
+      ? `M ${coords[0].x} ${coords[0].y} L ${coords.slice(1).map((c) => `${c.x} ${c.y}`).join(' L ')} L ${coords[coords.length - 1].x} 96 L ${coords[0].x} 96 Z`
+      : '';
+  const start = validPoints[0].value;
+  const latest = validPoints[validPoints.length - 1].value;
+  const change = latest - start;
+  const reachedGoal = metric.goal !== '' && (metric.direction === 'down' ? latest <= metric.goal : latest >= metric.goal);
+  const positiveDirection =
+    metric.direction === 'neutral' ? change === 0 : metric.direction === 'down' ? change <= 0 : change >= 0;
+  const changeClass = positiveDirection ? 'positive' : 'negative';
+  const goalY = metric.goal !== '' ? 88 - ((metric.goal - min) / range) * 76 : null;
+
+  return (
+    <div className="progress-chart" style={{ '--metric-color': metric.color }}>
+      <div className="progress-chart-head">
+        <div>
+          <p className="progress-chart-title">{metric.label}</p>
+          <p className="progress-chart-subtitle">
+            {validPoints.length} {t ? t('dashboard.chartPoints', 'points') : 'points'}
+            {metric.unit ? ` · ${metric.unit}` : ''}
+          </p>
+        </div>
+        <div className={`progress-change ${changeClass}`}>
+          {change > 0 ? '+' : ''}
+          {formatMetricValue(change, metric.unit, language)}
+        </div>
+      </div>
+      <div className="progress-chart-stats">
+        <div className="progress-stat">
+          <span>{t ? t('dashboard.chartStart', 'Start') : 'Start'}</span>
+          <strong>{formatMetricValue(start, metric.unit, language)}</strong>
+        </div>
+        <div className="progress-stat">
+          <span>{t ? t('dashboard.chartLatest', 'Latest') : 'Latest'}</span>
+          <strong>{formatMetricValue(latest, metric.unit, language)}</strong>
+        </div>
+        <div className="progress-stat">
+          <span>{t ? t('dashboard.chartGoal', 'Goal') : 'Goal'}</span>
+          <strong>{metric.goal === '' ? t('dashboard.noGoal', 'Open') : formatMetricValue(metric.goal, metric.unit, language)}</strong>
+        </div>
+      </div>
+      {metric.goal !== '' && (
+        <div className={`goal-pill ${reachedGoal ? 'hit' : ''}`}>
+          {reachedGoal ? t('dashboard.goalReached', 'Goal reached') : t('dashboard.goalInProgress', 'Goal in progress')}
+        </div>
+      )}
+      <div className="progress-chart-visual" aria-hidden="true">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="progress-chart-svg">
+          <defs>
+            <linearGradient id={`chartArea-${chartId}`} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="var(--metric-color)" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="var(--metric-color)" stopOpacity="0.03" />
+            </linearGradient>
+          </defs>
+          {[12, 31, 50, 69, 88].map((y) => (
+            <line key={y} x1="0" x2="100" y1={y} y2={y} className="chart-grid-line" vectorEffect="non-scaling-stroke" />
+          ))}
+          {goalY != null && goalY >= 0 && goalY <= 100 && (
+            <line x1="0" x2="100" y1={goalY} y2={goalY} className="chart-goal-line" vectorEffect="non-scaling-stroke" />
+          )}
+          {areaPath && <path d={areaPath} fill={`url(#chartArea-${chartId})`} />}
+          <polyline points={polyline} fill="none" className="progress-chart-line" vectorEffect="non-scaling-stroke" />
+          {coords.map((c, i) => (
+            <circle key={i} cx={c.x} cy={c.y} r="2.4" className="progress-chart-dot" vectorEffect="non-scaling-stroke" />
+          ))}
+        </svg>
+      </div>
+      <div className="progress-chart-table-wrap">
+        <table className="progress-chart-table">
+          <thead>
+            <tr>
+              <th>{t ? t('admin.chartDate', 'Date') : 'Date'}</th>
+              <th>{t ? t('admin.chartValue', 'Value') : 'Value'}</th>
+              <th>{t ? t('admin.chartNote', 'Note') : 'Note'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {validPoints.map((point, i) => (
+              <tr key={`${point.date || 'point'}-${i}`}>
+                <td>{point.date || `${t ? t('dashboard.chartPoint', 'Point') : 'Point'} ${i + 1}`}</td>
+                <td>{formatMetricValue(point.value, metric.unit, language)}</td>
+                <td>{point.note || '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ResultSlotEditor({ form, index, live, onChange, onClear, onSave, t, uploading }) {
+  const beforeUrl = useStorageUrl(live?.beforePath || live?.beforeUrl);
+  const afterUrl = useStorageUrl(live?.afterPath || live?.afterUrl);
+
+  return (
+    <div className="result-slot">
+      <p className="result-slot-title">
+        {t('admin.resultSlot')} {index + 1}
+      </p>
+      <div className="result-slot-previews">
+        <div className="result-slot-preview">
+          {beforeUrl ? <img src={beforeUrl} alt={t('gallery.before')} /> : <span>{t('gallery.before')}</span>}
+        </div>
+        <div className="result-slot-preview">
+          {afterUrl ? <img src={afterUrl} alt={t('gallery.after')} /> : <span>{t('gallery.after')}</span>}
+        </div>
+      </div>
+      <label>
+        {t('admin.before')}
+        <input type="file" accept="image/*" onChange={(event) => onChange({ before: event.target.files?.[0] || null })} />
+      </label>
+      <label>
+        {t('admin.after')}
+        <input type="file" accept="image/*" onChange={(event) => onChange({ after: event.target.files?.[0] || null })} />
+      </label>
+      <label>
+        {t('admin.caption')}
+        <textarea
+          placeholder={t('admin.captionPlaceholder')}
+          value={form.caption}
+          onChange={(event) => onChange({ caption: event.target.value })}
+        />
+      </label>
+      <div className="result-slot-actions">
+        <button className="primary-action compact" type="button" onClick={onSave} disabled={uploading}>
+          <Upload size={18} />
+          {uploading ? t('admin.uploading') : t('admin.save')}
+        </button>
+        <button className="icon-button danger" type="button" onClick={onClear} title={t('admin.clearSlot')}>
+          <Trash2 size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AdminPanel({ language, onGo, overrides, t }) {
+  const { isAdmin } = useAuth();
+  const [clients, setClients] = useState([]);
+  const [reservations, setReservations] = useState([]);
+  const [expandedClient, setExpandedClient] = useState(null);
+  const [clientProgress, setClientProgress] = useState({});
+  const [loadingProgress, setLoadingProgress] = useState(false);
+  const liveResults = usePublicResults(fallbackTransformations);
+  const [resultForms, setResultForms] = useState({
+    result1: { caption: '', before: null, after: null },
+    result2: { caption: '', before: null, after: null },
+    result3: { caption: '', before: null, after: null }
+  });
+  const [captionsSeeded, setCaptionsSeeded] = useState(false);
+
+  useEffect(() => {
+    if (captionsSeeded) return;
+    if (!liveResults.some((item) => item.caption)) return;
+    setResultForms({
+      result1: { caption: liveResults[0]?.caption || '', before: null, after: null },
+      result2: { caption: liveResults[1]?.caption || '', before: null, after: null },
+      result3: { caption: liveResults[2]?.caption || '', before: null, after: null }
+    });
+    setCaptionsSeeded(true);
+  }, [liveResults, captionsSeeded]);
+  const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', packageId: 'momentum', file: null });
+  const [packageForm, setPackageForm] = useState({ id: 'momentum', price: 4500, originalPrice: '', enName: 'Momentum', arName: 'Momentum' });
+  const [nutritionForm, setNutritionForm] = useState({ clientId: '', body: '' });
+  const [nutritionStatus, setNutritionStatus] = useState('');
+  const [chartForm, setChartForm] = useState({ clientId: '', title: '', metrics: [createMetricFromPreset('weight', t)] });
+  const [chartStatus, setChartStatus] = useState('');
+  const [chartSaving, setChartSaving] = useState(false);
+  const [packageStatus, setPackageStatus] = useState('');
+  const [status, setStatus] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [adminVideos, setAdminVideos] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadClients() {
+      if (!db || !isAdmin) return;
+      const snapshot = await getDocs(collection(db, 'users'));
+      if (!cancelled) setClients(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+    }
+    async function loadReservations() {
+      if (!db || !isAdmin) return;
+      const snapshot = await getDocs(collection(db, 'checkoutReservations'));
+      if (!cancelled) {
+        const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+        rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        setReservations(rows);
+      }
+    }
+    async function loadVideos() {
+      if (!db || !isAdmin) return;
+      const snapshot = await getDocs(collection(db, 'videos'));
+      if (!cancelled) {
+        const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+        rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        setAdminVideos(rows);
+      }
+    }
+    loadClients();
+    loadReservations();
+    loadVideos();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
+
+  async function confirmReservation(reservation) {
+    if (!db) return;
+    await updateDoc(doc(db, 'checkoutReservations', reservation.id), { status: 'confirmed', updatedAt: serverTimestamp() });
+    setReservations((current) => current.map((item) => (item.id === reservation.id ? { ...item, status: 'confirmed' } : item)));
+
+    if (reservation.userId) {
+      await updateDoc(doc(db, 'users', reservation.userId), {
+        subscriptionStatus: 'active',
+        packageId: reservation.packageId,
+        updatedAt: serverTimestamp()
+      });
+      setClients((current) =>
+        current.map((item) =>
+          item.id === reservation.userId ? { ...item, subscriptionStatus: 'active', packageId: reservation.packageId } : item
+        )
+      );
+    }
+  }
+
+  async function rejectReservation(reservation) {
+    if (!db) return;
+    await updateDoc(doc(db, 'checkoutReservations', reservation.id), { status: 'rejected', updatedAt: serverTimestamp() });
+    setReservations((current) => current.map((item) => (item.id === reservation.id ? { ...item, status: 'rejected' } : item)));
+  }
+
+  async function deleteReservation(reservation) {
+    if (!db) return;
+    if (!window.confirm(t('admin.confirmDeleteReservation'))) return;
+    await deleteDoc(doc(db, 'checkoutReservations', reservation.id));
+    setReservations((current) => current.filter((item) => item.id !== reservation.id));
+  }
+
+  async function toggleClientProgress(client) {
+    if (expandedClient === client.id) {
+      setExpandedClient(null);
+      return;
+    }
+    setExpandedClient(client.id);
+    if (clientProgress[client.id] || !db) return;
+    setLoadingProgress(true);
+    try {
+      const snapshot = await getDocs(query(collection(db, 'progress'), where('userId', '==', client.id)));
+      const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+      setClientProgress((current) => ({ ...current, [client.id]: rows }));
+    } finally {
+      setLoadingProgress(false);
+    }
+  }
+
+  if (!isAdmin) {
+    return (
+      <main className="section admin-view">
+        <div className="guard-panel">
+          <Shield size={30} />
+          <h1>{t('admin.title')}</h1>
+          <p>{t('admin.guard')}</p>
+        </div>
+      </main>
+    );
+  }
+
+  async function uploadFile(file, resourceType, folder) {
+    if (!file) return '';
+    return uploadToCloudinary(file, resourceType, folder);
+  }
+
+  async function saveResultSlot(slotId) {
+    setUploading(true);
+    setStatus('');
+    try {
+      const form = resultForms[slotId];
+      const updates = { caption: form.caption, updatedAt: serverTimestamp() };
+      if (form.before) updates.beforePath = await uploadFile(form.before, 'image', 'transformations');
+      if (form.after) updates.afterPath = await uploadFile(form.after, 'image', 'transformations');
+      if (db) {
+        await setDoc(doc(db, 'transformations', slotId), updates, { merge: true });
+      }
+      setResultForms((current) => ({ ...current, [slotId]: { ...current[slotId], before: null, after: null } }));
+      setStatus(t('admin.saved'));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function clearResultSlot(slotId) {
+    if (!db) return;
+    if (!window.confirm(t('admin.confirmClearSlot'))) return;
+    await deleteDoc(doc(db, 'transformations', slotId));
+    setResultForms((current) => ({ ...current, [slotId]: { caption: '', before: null, after: null } }));
+  }
+
+  async function saveVideo(event) {
+    event.preventDefault();
+    setUploading(true);
+    setStatus('');
+    try {
+      const storagePath = await uploadFile(videoForm.file, 'video', 'videos');
+      if (db) {
+        const docRef = await addDoc(collection(db, 'videos'), {
+          title: videoForm.title,
+          category: videoForm.category,
+          duration: videoForm.duration,
+          packageId: videoForm.packageId,
+          storagePath,
+          createdAt: serverTimestamp()
+        });
+        setAdminVideos((current) => [
+          { id: docRef.id, title: videoForm.title, category: videoForm.category, duration: videoForm.duration, packageId: videoForm.packageId, storagePath },
+          ...current
+        ]);
+      }
+      setStatus(t('admin.saved'));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function deleteVideo(video) {
+    if (!db) return;
+    if (!window.confirm(t('admin.confirmDeleteVideo'))) return;
+    await deleteDoc(doc(db, 'videos', video.id));
+    setAdminVideos((current) => current.filter((item) => item.id !== video.id));
+  }
+
+  async function savePackage(event) {
+    event.preventDefault();
+    setPackageStatus('');
+    if (db) {
+      await setDoc(
+        doc(db, 'packages', packageForm.id),
+        {
+          price: Number(packageForm.price),
+          originalPrice: packageForm.originalPrice === '' ? null : Number(packageForm.originalPrice),
+          translations: {
+            en: { name: packageForm.enName },
+            ar: { name: packageForm.arName }
+          },
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+    }
+    setPackageStatus(t('admin.saved'));
+  }
+
+  function selectPackage(id) {
+    const base = packages.find((pkg) => pkg.id === id);
+    const override = overrides?.[id];
+    setPackageForm({
+      id,
+      price: override?.price ?? base?.price ?? 0,
+      originalPrice: override && Object.prototype.hasOwnProperty.call(override, 'originalPrice') ? override.originalPrice || '' : base?.originalPrice ?? '',
+      enName: override?.translations?.en?.name || enTranslations.packages.items[id]?.name || '',
+      arName: override?.translations?.ar?.name || arTranslations.packages.items[id]?.name || ''
+    });
+  }
+
+  async function loadClientPlan(clientId) {
+    setNutritionForm({ clientId, body: '' });
+    if (!db || !clientId) return;
+    const snapshot = await getDoc(doc(db, 'nutritionPlans', clientId));
+    setNutritionForm({ clientId, body: snapshot.exists() ? snapshot.data().body || '' : '' });
+  }
+
+  async function saveNutritionPlan(event) {
+    event.preventDefault();
+    if (!nutritionForm.clientId) return;
+    setNutritionStatus('');
+    if (db) {
+      await setDoc(
+        doc(db, 'nutritionPlans', nutritionForm.clientId),
+        { body: nutritionForm.body, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+    setNutritionStatus(t('admin.saved'));
+  }
+
+  async function clearNutritionPlan() {
+    if (!nutritionForm.clientId || !db) return;
+    if (!window.confirm(t('admin.confirmClearPlan'))) return;
+    await deleteDoc(doc(db, 'nutritionPlans', nutritionForm.clientId));
+    setNutritionForm((current) => ({ ...current, body: '' }));
+    setNutritionStatus(t('admin.saved'));
+  }
+
+  async function loadClientChart(clientId) {
+    setChartStatus('');
+    setChartForm({ clientId, title: t('admin.chartDefaultTitle'), metrics: [createMetricFromPreset('weight', t)] });
+    if (!db || !clientId) return;
+    const snapshot = await getDoc(doc(db, 'progressCharts', clientId));
+    if (snapshot.exists()) {
+      const data = normalizeProgressChart(snapshot.data(), t);
+      setChartForm({
+        clientId,
+        title: data.title || t('admin.chartDefaultTitle'),
+        metrics: data.metrics.length ? data.metrics : [createMetricFromPreset('weight', t)]
+      });
+    }
+  }
+
+  function addChartMetric(presetId) {
+    setChartForm((current) => ({
+      ...current,
+      metrics: [...current.metrics, createMetricFromPreset(presetId, t)]
+    }));
+  }
+
+  function updateChartMetric(metricIndex, patch) {
+    setChartForm((current) => ({
+      ...current,
+      metrics: current.metrics.map((metric, i) => (i === metricIndex ? { ...metric, ...patch } : metric))
+    }));
+  }
+
+  function removeChartMetric(metricIndex) {
+    setChartForm((current) => ({ ...current, metrics: current.metrics.filter((_, i) => i !== metricIndex) }));
+  }
+
+  function addChartPoint(metricIndex) {
+    setChartForm((current) => ({
+      ...current,
+      metrics: current.metrics.map((metric, i) =>
+        i === metricIndex ? { ...metric, points: [...metric.points, { date: '', value: '', note: '' }] } : metric
+      )
+    }));
+  }
+
+  function updateChartPoint(metricIndex, pointIndex, field, value) {
+    setChartForm((current) => ({
+      ...current,
+      metrics: current.metrics.map((metric, i) =>
+        i === metricIndex
+          ? {
+              ...metric,
+              points: metric.points.map((point, j) => (j === pointIndex ? { ...point, [field]: value } : point))
+            }
+          : metric
+      )
+    }));
+  }
+
+  function removeChartPoint(metricIndex, pointIndex) {
+    setChartForm((current) => ({
+      ...current,
+      metrics: current.metrics.map((metric, i) =>
+        i === metricIndex ? { ...metric, points: metric.points.filter((_, j) => j !== pointIndex) } : metric
+      )
+    }));
+  }
+
+  async function saveChart(event) {
+    event.preventDefault();
+    setChartStatus('');
+    setChartSaving(true);
+    if (!chartForm.clientId) {
+      setChartStatus(t('admin.chartSelectRequired'));
+      setChartSaving(false);
+      return;
+    }
+    if (!db) {
+      setChartStatus(t('checkout.notConfigured'));
+      setChartSaving(false);
+      return;
+    }
+    const metrics = chartForm.metrics
+      .map((metric, index) => normalizeChartMetric(metric, index, t))
+      .filter((metric) => metric.points.length > 0);
+    if (metrics.length === 0) {
+      setChartStatus(t('admin.chartNeedsData'));
+      setChartSaving(false);
+      return;
+    }
+    const selectedClient = clients.find((client) => client.id === chartForm.clientId);
+    try {
+      await setDoc(
+        doc(db, 'progressCharts', chartForm.clientId),
+        {
+          clientId: chartForm.clientId,
+          clientName: selectedClient?.displayName || selectedClient?.email || '',
+          title: chartForm.title || t('admin.chartDefaultTitle'),
+          metrics,
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+      setChartForm((current) => ({ ...current, title: current.title || t('admin.chartDefaultTitle'), metrics }));
+      setChartStatus(t('admin.chartSavedFor', 'Chart saved for client.'));
+    } catch (error) {
+      setChartStatus(`${t('admin.saveFailed')} ${error?.message || ''}`.trim());
+    } finally {
+      setChartSaving(false);
+    }
+  }
+
+  async function activateClient(client) {
+    if (!db) return;
+    await updateDoc(doc(db, 'users', client.id), { subscriptionStatus: 'active', updatedAt: serverTimestamp() });
+    setClients((current) => current.map((item) => (item.id === client.id ? { ...item, subscriptionStatus: 'active' } : item)));
+  }
+
+  async function pauseClient(client) {
+    if (!db) return;
+    await updateDoc(doc(db, 'users', client.id), { subscriptionStatus: 'paused', updatedAt: serverTimestamp() });
+    setClients((current) => current.map((item) => (item.id === client.id ? { ...item, subscriptionStatus: 'paused' } : item)));
+  }
+
+  async function removeClient(client) {
+    if (!db) return;
+    if (!window.confirm(t('admin.confirmRemove'))) return;
+    await deleteDoc(doc(db, 'users', client.id));
+    setClients((current) => current.filter((item) => item.id !== client.id));
+  }
+
+  return (
+    <main className="section admin-view">
+      <button className="back-link" type="button" onClick={() => onGo('home')}>
+        <ArrowLeft size={16} />
+        {t('dashboard.backHome')}
+      </button>
+      <div className="dashboard-heading">
+        <div>
+          <p className="eyebrow">Elevate with Malek</p>
+          <h1>{t('admin.title')}</h1>
+          <p>{t('admin.subtitle')}</p>
+        </div>
+        <span className="subscription-pill active">{language.toUpperCase()}</span>
+      </div>
+
+      <div className="admin-grid">
+        <section className="tool-panel">
+          <div className="panel-title">
+            <UserRound size={20} />
+            <h2>{t('admin.clients')}</h2>
+          </div>
+          <div className="client-list">
+            {clients.map((client) => (
+              <article key={client.id} className="client-row-wrap">
+                <div className="client-row">
+                  <div>
+                    <strong>{client.displayName || t('admin.unknownClient')}</strong>
+                    <span>
+                      {t(`admin.status.${client.subscriptionStatus || 'pending'}`, client.subscriptionStatus || 'pending')}
+                      {client.packageId ? ` · ${getPackageText(t, client.packageId, overrides, language).name}` : ''}
+                    </span>
+                  </div>
+                  <div className="reservation-actions">
+                    <button className="icon-button" type="button" onClick={() => toggleClientProgress(client)} title={t('admin.viewCheckins')}>
+                      <BarChart3 size={16} />
+                    </button>
+                    {client.subscriptionStatus !== 'active' && (
+                      <button type="button" onClick={() => activateClient(client)} title={t('admin.activate')}>
+                        <Check size={16} />
+                      </button>
+                    )}
+                    {client.subscriptionStatus === 'active' && (
+                      <button className="icon-button" type="button" onClick={() => pauseClient(client)} title={t('admin.pause')}>
+                        <Lock size={16} />
+                      </button>
+                    )}
+                    <button className="icon-button danger" type="button" onClick={() => removeClient(client)} title={t('admin.remove')}>
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+                {expandedClient === client.id && (
+                  <div className="client-progress-list">
+                    {loadingProgress && !clientProgress[client.id] ? (
+                      <p className="nutrition-copy">{t('admin.loading')}</p>
+                    ) : !clientProgress[client.id] || clientProgress[client.id].length === 0 ? (
+                      <p className="nutrition-copy">{t('admin.noCheckins')}</p>
+                    ) : (
+                      clientProgress[client.id].map((entry) => (
+                        <div className="progress-entry" key={entry.id}>
+                          <span>
+                            {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
+                          </span>
+                          {entry.reflection && <p>{entry.reflection}</p>}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="tool-panel wide">
+          <div className="panel-title">
+            <CircleDollarSign size={20} />
+            <h2>{t('admin.reservations')}</h2>
+          </div>
+          {reservations.length === 0 ? (
+            <p className="nutrition-copy">{t('admin.noReservations')}</p>
+          ) : (
+            <div className="client-list">
+              {reservations.map((reservation) => (
+                <ReservationRow key={reservation.id} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="tool-panel wide">
+          <div className="panel-title">
+            <ImageUp size={20} />
+            <h2>{t('admin.gallery')}</h2>
+          </div>
+          <p className="admin-hint">{t('admin.galleryHint')}</p>
+          <div className="result-slots">
+            {['result1', 'result2', 'result3'].map((slotId, index) => (
+              <ResultSlotEditor
+                key={slotId}
+                slotId={slotId}
+                index={index}
+                live={liveResults[index]}
+                form={resultForms[slotId]}
+                t={t}
+                uploading={uploading}
+                onChange={(patch) => setResultForms((current) => ({ ...current, [slotId]: { ...current[slotId], ...patch } }))}
+                onSave={() => saveResultSlot(slotId)}
+                onClear={() => clearResultSlot(slotId)}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="tool-panel">
+          <div className="panel-title">
+            <Dumbbell size={20} />
+            <h2>{t('admin.videos')}</h2>
+          </div>
+          <p className="admin-hint">{t('admin.videosHint')}</p>
+          <form className="admin-form" onSubmit={saveVideo}>
+            <label>
+              {t('admin.videoTitle')}
+              <input value={videoForm.title} onChange={(event) => setVideoForm({ ...videoForm, title: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.category')}
+              <input placeholder={t('admin.categoryPlaceholder')} value={videoForm.category} onChange={(event) => setVideoForm({ ...videoForm, category: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.duration')}
+              <input placeholder={t('admin.durationPlaceholder')} value={videoForm.duration} onChange={(event) => setVideoForm({ ...videoForm, duration: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.package')}
+              <select value={videoForm.packageId} onChange={(event) => setVideoForm({ ...videoForm, packageId: event.target.value })}>
+                {packages.map((pkg) => (
+                  <option key={pkg.id} value={pkg.id}>
+                    {getPackageText(t, pkg.id, overrides, language).name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('admin.videoFile')}
+              <input type="file" accept="video/*" onChange={(event) => setVideoForm({ ...videoForm, file: event.target.files?.[0] })} />
+            </label>
+            <button className="primary-action compact" type="submit">
+              <Upload size={18} />
+              {uploading ? t('admin.uploading') : t('admin.save')}
+            </button>
+          </form>
+          {adminVideos.length > 0 && (
+            <div className="client-list admin-video-list">
+              {adminVideos.map((video) => (
+                <article key={video.id} className="client-row">
+                  <div>
+                    <strong>{video.title}</strong>
+                    <span>
+                      {video.category} · {video.duration} · {getPackageText(t, video.packageId, overrides, language).name}
+                    </span>
+                  </div>
+                  <button className="icon-button danger" type="button" onClick={() => deleteVideo(video)} title={t('admin.deleteVideo')}>
+                    <Trash2 size={16} />
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="tool-panel">
+          <div className="panel-title">
+            <Utensils size={20} />
+            <h2>{t('admin.nutrition')}</h2>
+          </div>
+          <form className="admin-form" onSubmit={saveNutritionPlan}>
+            <select value={nutritionForm.clientId} onChange={(event) => loadClientPlan(event.target.value)}>
+              <option value="">{t('admin.selectClient')}</option>
+              {clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.displayName || t('admin.unknownClient')}
+                </option>
+              ))}
+            </select>
+            <textarea
+              placeholder={t('admin.nutritionPlaceholder')}
+              value={nutritionForm.body}
+              onChange={(event) => setNutritionForm({ ...nutritionForm, body: event.target.value })}
+              rows={6}
+              disabled={!nutritionForm.clientId}
+            />
+            <div className="result-slot-actions">
+              <button className="primary-action compact" type="submit" disabled={!nutritionForm.clientId}>
+                <Save size={18} />
+                {t('admin.save')}
+              </button>
+              <button className="icon-button danger" type="button" onClick={clearNutritionPlan} disabled={!nutritionForm.clientId} title={t('admin.clearPlan')}>
+                <Trash2 size={16} />
+              </button>
+            </div>
+            {nutritionStatus && <p className="form-status">{nutritionStatus}</p>}
+          </form>
+        </section>
+
+        <section className="tool-panel wide">
+          <div className="panel-title">
+            <BarChart3 size={20} />
+            <h2>{t('admin.chart')}</h2>
+          </div>
+          <p className="admin-hint">{t('admin.chartHint')}</p>
+          <form className="admin-form" onSubmit={saveChart}>
+            <select value={chartForm.clientId} onChange={(event) => loadClientChart(event.target.value)}>
+              <option value="">{t('admin.selectClient')}</option>
+              {clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.displayName || t('admin.unknownClient')}
+                </option>
+              ))}
+            </select>
+            {chartForm.clientId && (
+              <>
+                <label>
+                  {t('admin.chartLabel')}
+                  <input value={chartForm.title} onChange={(event) => setChartForm({ ...chartForm, title: event.target.value })} />
+                </label>
+                <div className="metric-preset-bar">
+                  {metricPresets.map((preset) => (
+                    <button type="button" key={preset.id} onClick={() => addChartMetric(preset.id)} style={{ '--metric-color': preset.color }}>
+                      <Plus size={14} />
+                      {t(preset.labelKey)}
+                    </button>
+                  ))}
+                </div>
+                <div className="metric-editor-list">
+                  {chartForm.metrics.map((metric, metricIndex) => (
+                    <article className="metric-editor" key={metric.id || metricIndex} style={{ '--metric-color': metric.color }}>
+                      <div className="metric-editor-head">
+                        <strong>{metric.label || t('admin.chartMetric')}</strong>
+                        <button className="icon-button danger" type="button" onClick={() => removeChartMetric(metricIndex)} title={t('admin.removeMetric')}>
+                          <X size={16} />
+                        </button>
+                      </div>
+                      <div className="metric-editor-fields">
+                        <label>
+                          {t('admin.chartMetric')}
+                          <input value={metric.label} onChange={(event) => updateChartMetric(metricIndex, { label: event.target.value })} />
+                        </label>
+                        <label>
+                          {t('admin.chartUnit')}
+                          <input value={metric.unit} onChange={(event) => updateChartMetric(metricIndex, { unit: event.target.value })} />
+                        </label>
+                        <label>
+                          {t('admin.chartGoal')}
+                          <input type="number" inputMode="decimal" value={metric.goal} onChange={(event) => updateChartMetric(metricIndex, { goal: event.target.value })} />
+                        </label>
+                      </div>
+                      <div className="chart-points">
+                        {metric.points.map((point, pointIndex) => (
+                          <div className="chart-point-row" key={pointIndex}>
+                            <span className="chart-point-index">{pointIndex + 1}</span>
+                            <input
+                              aria-label={t('admin.chartDate')}
+                              placeholder={t('admin.chartDate')}
+                              value={point.date}
+                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'date', event.target.value)}
+                            />
+                            <input
+                              aria-label={t('admin.chartValue')}
+                              placeholder={t('admin.chartValue')}
+                              inputMode="decimal"
+                              type="number"
+                              value={point.value}
+                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'value', event.target.value)}
+                            />
+                            <input
+                              aria-label={t('admin.chartNote')}
+                              placeholder={t('admin.chartNote')}
+                              value={point.note || ''}
+                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'note', event.target.value)}
+                            />
+                            <button className="icon-button danger" type="button" onClick={() => removeChartPoint(metricIndex, pointIndex)}>
+                              <X size={16} />
+                            </button>
+                          </div>
+                        ))}
+                        <button className="switch-button" type="button" onClick={() => addChartPoint(metricIndex)}>
+                          <Plus size={16} />
+                          {t('admin.chartAddPoint')}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+                <ProgressChart chart={{ title: chartForm.title, metrics: chartForm.metrics }} language={language} t={t} />
+                <button className="primary-action compact" type="submit" disabled={chartSaving}>
+                  <Save size={18} />
+                  {chartSaving ? t('admin.chartSaving', 'Saving...') : t('admin.save')}
+                </button>
+                {chartStatus && <p className={`form-status chart-save-status ${chartStatus === t('admin.chartSavedFor', 'Chart saved for client.') ? 'success' : ''}`}>{chartStatus}</p>}
+              </>
+            )}
+          </form>
+        </section>
+
+        <section className="tool-panel">
+          <div className="panel-title">
+            <Flame size={20} />
+            <h2>{t('admin.packages')}</h2>
+          </div>
+          <form className="admin-form" onSubmit={savePackage}>
+            <label>
+              {t('admin.selectPackage')}
+              <select value={packageForm.id} onChange={(event) => selectPackage(event.target.value)}>
+                {packages.map((pkg) => (
+                  <option key={pkg.id} value={pkg.id}>
+                    {getPackageText(t, pkg.id, overrides, language).name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('admin.priceLabel')}
+              <input type="number" value={packageForm.price} onChange={(event) => setPackageForm({ ...packageForm, price: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.originalPriceLabel')}
+              <input type="number" value={packageForm.originalPrice} onChange={(event) => setPackageForm({ ...packageForm, originalPrice: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.nameEnLabel')}
+              <input value={packageForm.enName} onChange={(event) => setPackageForm({ ...packageForm, enName: event.target.value })} />
+            </label>
+            <label>
+              {t('admin.nameArLabel')}
+              <input value={packageForm.arName} onChange={(event) => setPackageForm({ ...packageForm, arName: event.target.value })} />
+            </label>
+            <button className="primary-action compact" type="submit">
+              <Save size={18} />
+              {t('admin.save')}
+            </button>
+            {packageStatus && <p className="form-status">{packageStatus}</p>}
+          </form>
+        </section>
+      </div>
+      {status && <p className="form-status floating-status">{status}</p>}
+    </main>
+  );
+}
+
+function Footer({ t }) {
+  return (
+    <footer className="site-footer">
+      <div className="brand-mark footer-brand">
+        <span className="brand-symbol">E/M</span>
+        <span>
+          <strong>Elevate</strong>
+          <small>with Malek</small>
+        </span>
+      </div>
+      <p>{t('footer.tagline')}</p>
+
+      <div className="footer-social">
+        <a
+          href={contactInfo.whatsappLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="social-btn whatsapp"
+          aria-label={t('footer.whatsapp')}
+          title={t('footer.whatsapp')}
+        >
+          <span className="svgContainer">
+            <svg fill="white" className="svgIcon" viewBox="0 0 448 512" height="1.3em" xmlns="http://www.w3.org/2000/svg">
+              <path d="M380.9 97.1C339 55.1 283.2 32 223.9 32c-122.4 0-222 99.6-222 222 0 39.1 10.2 77.3 29.6 111L0 480l117.7-30.9c32.4 17.7 68.9 27 106.1 27h.1c122.3 0 224.1-99.6 224.1-222 0-59.3-25.2-115-67.1-157zm-157 341.6c-33.2 0-65.7-8.9-94-25.7l-6.7-4-69.8 18.3L72 359.2l-4.4-7c-18.5-29.4-28.2-63.3-28.2-98.2 0-101.7 82.8-184.5 184.6-184.5 49.3 0 95.6 19.2 130.4 54.1 34.8 34.9 56.2 81.2 56.1 130.5 0 101.8-84.9 184.6-186.6 184.6zm101.2-138.2c-5.5-2.8-32.8-16.2-37.9-18-5.1-1.9-8.8-2.8-12.5 2.8-3.7 5.6-14.3 18-17.6 21.8-3.2 3.7-6.5 4.2-12 1.4-32.6-16.3-54-29.1-75.5-66-5.7-9.8 5.7-9.1 16.3-30.3 1.8-3.7.9-6.9-.5-9.7-1.4-2.8-12.5-30.1-17.1-41.2-4.5-10.8-9.1-9.3-12.5-9.5-3.2-.2-6.9-.2-10.6-.2-3.7 0-9.7 1.4-14.8 6.9-5.1 5.6-19.4 19-19.4 46.3 0 27.3 19.9 53.7 22.6 57.4 2.8 3.7 39.1 59.7 94.8 83.8 35.2 15.2 49 16.5 66.6 13.9 10.7-1.6 32.8-13.4 37.4-26.4 4.6-13 4.6-24.1 3.2-26.4-1.3-2.5-5-3.9-10.5-6.6z" />
+            </svg>
+          </span>
+          <span className="BG" />
+        </a>
+        <a
+          href={contactInfo.instagramLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="social-btn instagram"
+          aria-label={t('footer.instagram')}
+          title={t('footer.instagram')}
+        >
+          <span className="svgContainer">
+            <svg fill="white" className="svgIcon" viewBox="0 0 448 512" height="1.3em" xmlns="http://www.w3.org/2000/svg">
+              <path d="M224.1 141c-63.6 0-114.9 51.3-114.9 114.9s51.3 114.9 114.9 114.9S339 319.5 339 255.9 287.7 141 224.1 141zm0 189.6c-41.1 0-74.7-33.5-74.7-74.7s33.5-74.7 74.7-74.7 74.7 33.5 74.7 74.7-33.6 74.7-74.7 74.7zm146.4-194.3c0 14.9-12 26.8-26.8 26.8-14.9 0-26.8-12-26.8-26.8s12-26.8 26.8-26.8 26.8 12 26.8 26.8zm76.1 27.2c-1.7-35.9-9.9-67.7-36.2-93.9-26.2-26.2-58-34.4-93.9-36.2-37-2.1-147.9-2.1-184.9 0-35.8 1.7-67.6 9.9-93.9 36.1s-34.4 58-36.2 93.9c-2.1 37-2.1 147.9 0 184.9 1.7 35.9 9.9 67.7 36.2 93.9s58 34.4 93.9 36.2c37 2.1 147.9 2.1 184.9 0 35.9-1.7 67.7-9.9 93.9-36.2 26.2-26.2 34.4-58 36.2-93.9 2.1-37 2.1-147.8 0-184.8zM398.8 388c-7.8 19.6-22.9 34.7-42.6 42.6-29.5 11.7-99.5 9-132.1 9s-102.7 2.6-132.1-9c-19.6-7.8-34.7-22.9-42.6-42.6-11.7-29.5-9-99.5-9-132.1s-2.6-102.7 9-132.1c7.8-19.6 22.9-34.7 42.6-42.6 29.5-11.7 99.5-9 132.1-9s102.7-2.6 132.1 9c19.6 7.8 34.7 22.9 42.6 42.6 11.7 29.5 9 99.5 9 132.1s2.7 102.7-9 132.1z" />
+            </svg>
+          </span>
+          <span className="BG" />
+        </a>
+        <a
+          href={contactInfo.facebookLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="social-btn facebook"
+          aria-label={t('footer.facebook')}
+          title={t('footer.facebook')}
+        >
+          <span className="svgContainer">
+            <svg fill="white" className="svgIcon" viewBox="0 0 320 512" height="1.3em" xmlns="http://www.w3.org/2000/svg">
+              <path d="M279.14 288l14.22-92.66h-88.91v-60.13c0-25.35 12.42-50.06 52.24-50.06h40.42V6.26S260.43 0 225.36 0c-73.22 0-121.08 44.38-121.08 124.72v70.62H22.89V288h81.39v224h100.17V288z" />
+            </svg>
+          </span>
+          <span className="BG" />
+        </a>
+      </div>
+
+      <span>© 2026 Elevate with Malek. {t('footer.rights')}</span>
+    </footer>
+  );
+}
+
+export default App;
