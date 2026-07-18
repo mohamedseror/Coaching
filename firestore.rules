@@ -51,7 +51,8 @@ service cloud.firestore {
     }
 
     match /checkoutReservations/{reservationId} {
-      allow create: if true;
+      allow create: if request.auth != null &&
+              request.resource.data.userId == request.auth.uid;
       allow read, update, delete: if isAdmin();
     }
   }

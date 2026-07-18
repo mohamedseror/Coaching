@@ -607,7 +607,7 @@ function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPa
     setStatus('');
     setSubmitError('');
 
-    if (!phone) {
+if (!phone || phone.replace(/\D/g, '').length < 11) {
       setSubmitError(t('checkout.phoneInvalid'));
       return;
     }
