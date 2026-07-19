@@ -9,7 +9,7 @@ const getNested = (source, path) =>
   path.split('.').reduce((value, key) => (value == null ? value : value[key]), source);
 
 export function LanguageProvider({ children }) {
-  const [language, setLanguageState] = useState(() => localStorage.getItem('elevate-language') || 'ar');
+  const [language, setLanguageState] = useState(() => localStorage.getItem('elevate-language') || 'en');
 
   const dictionary = dictionaries[language] || dictionaries.ar;
   const dir = dictionary.meta.dir;

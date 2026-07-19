@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,11 +15,13 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  Moon,
   Play,
   Plus,
   Save,
   Shield,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
   UserRound,
@@ -169,6 +171,7 @@ function App() {
   const { t, language, dir, setLanguage } = useLanguage();
   const { user, isAdmin, logout } = useAuth();
   const [view, setView] = useState('home');
+  const [theme, setTheme] = useState(() => localStorage.getItem('elevate-theme') || 'light');
   const [selectedPackage, setSelectedPackage] = useState('momentum');
   const [authOpen, setAuthOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -181,6 +184,11 @@ function App() {
     const timer = window.setTimeout(() => setShowIntro(false), 3400);
     return () => window.clearTimeout(timer);
   }, [showIntro]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('elevate-theme', theme);
+  }, [theme]);
 
   const goTo = (target) => {
     if (target === 'dashboard' && !user) {
@@ -213,7 +221,9 @@ function App() {
         onGo={goTo}
         onLanguage={setLanguage}
         onLogout={logout}
+        onTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
         t={t}
+        theme={theme}
         user={user}
         view={view}
       />
@@ -330,7 +340,7 @@ function WhatsAppButton({ t }) {
   );
 }
 
-function Nav({ isAdmin, language, onAuth, onGo, onLanguage, onLogout, t, user, view }) {
+function Nav({ isAdmin, language, onAuth, onGo, onLanguage, onLogout, onTheme, t, theme, user, view }) {
   const navItems = [
     ['home', t('nav.home')],
     ['about', t('nav.about')],
@@ -362,6 +372,10 @@ function Nav({ isAdmin, language, onAuth, onGo, onLanguage, onLogout, t, user, v
       </nav>
 
       <div className="nav-actions">
+        <button className="icon-button theme-toggle" type="button" onClick={onTheme} title={theme === 'dark' ? t('nav.lightMode', 'Light mode') : t('nav.darkMode', 'Dark mode')} aria-label={theme === 'dark' ? t('nav.lightMode', 'Light mode') : t('nav.darkMode', 'Dark mode')}>
+          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          <span>{theme === 'dark' ? t('nav.light', 'Light') : t('nav.dark', 'Dark')}</span>
+        </button>
         <button className="icon-button" type="button" onClick={() => onLanguage(language === 'ar' ? 'en' : 'ar')} title="Language">
           <Globe2 size={18} />
           <span>{language === 'ar' ? 'EN' : 'AR'}</span>
@@ -396,12 +410,38 @@ function Nav({ isAdmin, language, onAuth, onGo, onLanguage, onLogout, t, user, v
 
 function Hero({ t, onCheckout }) {
   const markers = t('hero.markers', []);
+  const systemItems = t('hero.systemItems', []);
+  const stageRef = useRef(null);
+  const [stageVisible, setStageVisible] = useState(false);
+
+  useEffect(() => {
+    const node = stageRef.current;
+    if (!node) return undefined;
+    if (!('IntersectionObserver' in window)) {
+      setStageVisible(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setStageVisible(entry.isIntersecting);
+      },
+      { threshold: 0.38 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section id="home" className="hero-section">
       <div className="hero-copy">
         <p className="eyebrow">{t('hero.eyebrow')}</p>
         <h1>{t('hero.title')}</h1>
         <p className="hero-body">{t('hero.body')}</p>
+        <div className="hero-proof-strip" aria-label={t('hero.proofLabel', 'Coaching highlights')}>
+          <span>{t('hero.proof1', '1:1 coaching')}</span>
+          <span>{t('hero.proof2', 'Nutrition structure')}</span>
+          <span>{t('hero.proof3', 'Private dashboard')}</span>
+        </div>
         <div className="hero-actions">
           <button className="primary-action angular" type="button" onClick={onCheckout}>
             <Sparkles size={20} />
@@ -415,6 +455,27 @@ function Hero({ t, onCheckout }) {
       </div>
 
       <div className="elevation-visual" aria-label={t('hero.visualTitle')}>
+        <div className={`hero-stage ${stageVisible ? 'is-visible' : ''}`} ref={stageRef}>
+          <div className="coach-hero-frame">
+            <img src={coachPhoto} alt="Coach Malek" />
+          </div>
+          <div className="weekly-system-card">
+            <span>{t('hero.systemLabel', 'This week')}</span>
+            <strong>{t('hero.systemTitle', 'Clear plan. Simple execution.')}</strong>
+            <div className="system-items">
+              {systemItems.map((item, index) => (
+                <div key={item} className="system-item">
+                  <span>{index + 1}</span>
+                  <p>{item}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+          <blockquote className="hero-quote">
+            <p>{t('hero.pullQuote')}</p>
+            <cite>{t('hero.pullName')} - {t('hero.pullRole')}</cite>
+          </blockquote>
+        </div>
         <div className="feature-card">
           <span className="feature-quote-mark">“</span>
           <p className="feature-quote">{t('hero.pullQuote')}</p>
@@ -904,18 +965,28 @@ function Dashboard({ language, onGo, t }) {
       const snapshot = await getDoc(doc(db, 'nutritionPlans', user.uid));
       if (!cancelled && snapshot.exists()) setNutritionPlan(snapshot.data().body || '');
     }
-    async function loadPhotos() {
-      if (!db || !user) return;
-      const snapshot = await getDocs(query(collection(db, 'transformations'), where('userId', '==', user.uid)));
-      if (!cancelled) setMyPhotos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-    }
     loadPlan();
-    loadPhotos();
     loadProgressHistory();
     return () => {
       cancelled = true;
     };
   }, [loadProgressHistory, user]);
+
+  useEffect(() => {
+    if (!db || !user) {
+      setMyPhotos([]);
+      return undefined;
+    }
+    return onSnapshot(
+      doc(db, 'clientTransformations', user.uid),
+      (snapshot) => {
+        setMyPhotos(snapshot.exists() ? [{ id: snapshot.id, ...snapshot.data() }] : []);
+      },
+      () => {
+        setMyPhotos([]);
+      }
+    );
+  }, [user]);
 
   useEffect(() => {
     if (!db || !user) {
@@ -1029,6 +1100,7 @@ function Dashboard({ language, onGo, t }) {
               <ImageUp size={20} />
               <h2>{t('dashboard.myProgress')}</h2>
             </div>
+            <p className="admin-hint">{t('dashboard.myProgressHint', 'Your before/after photos appear here after Malek uploads them from the admin dashboard.')}</p>
             <div className="transformation-grid">
               {myPhotos.map((item) => (
                 <TransformationCard item={item} key={item.id} t={t} />
@@ -1388,6 +1460,72 @@ function ResultSlotEditor({ form, index, live, onChange, onClear, onSave, t, upl
   );
 }
 
+function ClientPhotoEditor({ clients, form, live, onChange, onClear, onClientChange, onSave, t, uploading }) {
+  const beforeUrl = useStorageUrl(live?.beforePath || live?.beforeUrl);
+  const afterUrl = useStorageUrl(live?.afterPath || live?.afterUrl);
+  const selectedClient = clients.find((client) => client.id === form.clientId);
+
+  return (
+    <div className="client-photo-editor">
+      <div className="client-photo-controls">
+        <label>
+          {t('admin.selectClient')}
+          <select value={form.clientId} onChange={(event) => onClientChange(event.target.value)}>
+            <option value="">{t('admin.selectClient')}</option>
+            {clients.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.displayName || client.email || t('admin.unknownClient')}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('admin.caption')}
+          <textarea
+            placeholder={t('admin.clientPhotosCaptionPlaceholder', 'Short private note for this client progress photo.')}
+            value={form.caption}
+            onChange={(event) => onChange({ caption: event.target.value })}
+            disabled={!form.clientId}
+          />
+        </label>
+      </div>
+
+      <div className="client-photo-card">
+        <div>
+          <p className="result-slot-title">{selectedClient?.displayName || selectedClient?.email || t('admin.clientPhotosEmpty', 'Choose a client')}</p>
+          <div className="result-slot-previews client-photo-previews">
+            <div className="result-slot-preview">
+              {beforeUrl ? <img src={beforeUrl} alt={t('gallery.before')} /> : <span>{t('gallery.before')}</span>}
+            </div>
+            <div className="result-slot-preview">
+              {afterUrl ? <img src={afterUrl} alt={t('gallery.after')} /> : <span>{t('gallery.after')}</span>}
+            </div>
+          </div>
+        </div>
+        <div className="client-photo-upload-grid">
+          <label>
+            {t('admin.before')}
+            <input type="file" accept="image/*" disabled={!form.clientId} onChange={(event) => onChange({ before: event.target.files?.[0] || null })} />
+          </label>
+          <label>
+            {t('admin.after')}
+            <input type="file" accept="image/*" disabled={!form.clientId} onChange={(event) => onChange({ after: event.target.files?.[0] || null })} />
+          </label>
+        </div>
+        <div className="result-slot-actions">
+          <button className="primary-action compact" type="button" onClick={onSave} disabled={!form.clientId || uploading}>
+            <Upload size={18} />
+            {uploading ? t('admin.uploading') : t('admin.saveClientPhotos', 'Save client photos')}
+          </button>
+          <button className="icon-button danger" type="button" onClick={onClear} disabled={!form.clientId || !live} title={t('admin.clearClientPhotos', 'Clear this client photo pair')}>
+            <Trash2 size={16} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AdminPanel({ language, onGo, overrides, t }) {
   const { isAdmin } = useAuth();
   const [clients, setClients] = useState([]);
@@ -1417,13 +1555,28 @@ function AdminPanel({ language, onGo, overrides, t }) {
   const [packageForm, setPackageForm] = useState({ id: 'momentum', price: 4500, originalPrice: '', enName: 'Momentum', arName: 'Momentum' });
   const [nutritionForm, setNutritionForm] = useState({ clientId: '', body: '' });
   const [nutritionStatus, setNutritionStatus] = useState('');
+  const [clientPhotoForm, setClientPhotoForm] = useState({ clientId: '', caption: '', before: null, after: null });
+  const [clientPhotoLive, setClientPhotoLive] = useState(null);
+  const [clientPhotoStatus, setClientPhotoStatus] = useState('');
   const [chartForm, setChartForm] = useState({ clientId: '', title: '', metrics: [createMetricFromPreset('weight', t)] });
   const [chartStatus, setChartStatus] = useState('');
   const [chartSaving, setChartSaving] = useState(false);
   const [packageStatus, setPackageStatus] = useState('');
   const [status, setStatus] = useState('');
-  const [uploading, setUploading] = useState(false);
+  const [uploadingTasks, setUploadingTasks] = useState({});
   const [adminVideos, setAdminVideos] = useState([]);
+
+  function setTaskUploading(taskId, isUploading) {
+    setUploadingTasks((current) => {
+      const next = { ...current };
+      if (isUploading) {
+        next[taskId] = true;
+      } else {
+        delete next[taskId];
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -1526,7 +1679,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
   }
 
   async function saveResultSlot(slotId) {
-    setUploading(true);
+    setTaskUploading(slotId, true);
     setStatus('');
     try {
       const form = resultForms[slotId];
@@ -1539,7 +1692,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
       setResultForms((current) => ({ ...current, [slotId]: { ...current[slotId], before: null, after: null } }));
       setStatus(t('admin.saved'));
     } finally {
-      setUploading(false);
+      setTaskUploading(slotId, false);
     }
   }
 
@@ -1550,9 +1703,60 @@ function AdminPanel({ language, onGo, overrides, t }) {
     setResultForms((current) => ({ ...current, [slotId]: { caption: '', before: null, after: null } }));
   }
 
+  async function loadClientPhotos(clientId) {
+    setClientPhotoStatus('');
+    setClientPhotoForm({ clientId, caption: '', before: null, after: null });
+    setClientPhotoLive(null);
+    if (!db || !clientId) return;
+    const snapshot = await getDoc(doc(db, 'clientTransformations', clientId));
+    if (snapshot.exists()) {
+      const data = { id: snapshot.id, ...snapshot.data() };
+      setClientPhotoLive(data);
+      setClientPhotoForm({ clientId, caption: data.caption || '', before: null, after: null });
+    }
+  }
+
+  async function saveClientPhotos() {
+    if (!clientPhotoForm.clientId) return;
+    setTaskUploading('clientPhotos', true);
+    setClientPhotoStatus('');
+    try {
+      const selectedClient = clients.find((client) => client.id === clientPhotoForm.clientId);
+      const updates = {
+        userId: clientPhotoForm.clientId,
+        clientName: selectedClient?.displayName || selectedClient?.email || '',
+        caption: clientPhotoForm.caption,
+        updatedAt: serverTimestamp()
+      };
+      if (clientPhotoForm.before) updates.beforePath = await uploadFile(clientPhotoForm.before, 'image', `clients/${clientPhotoForm.clientId}`);
+      if (clientPhotoForm.after) updates.afterPath = await uploadFile(clientPhotoForm.after, 'image', `clients/${clientPhotoForm.clientId}`);
+      if (db) {
+        await setDoc(doc(db, 'clientTransformations', clientPhotoForm.clientId), updates, { merge: true });
+      }
+      const nextLive = { ...(clientPhotoLive || {}), ...updates, id: clientPhotoForm.clientId };
+      setClientPhotoLive(nextLive);
+      setClientPhotoForm((current) => ({ ...current, before: null, after: null }));
+      setClientPhotoStatus(t('admin.clientPhotosSaved', 'Client photos saved.'));
+      setStatus(t('admin.saved'));
+    } catch (error) {
+      setClientPhotoStatus(`${t('admin.saveFailed')} ${error?.message || ''}`.trim());
+    } finally {
+      setTaskUploading('clientPhotos', false);
+    }
+  }
+
+  async function clearClientPhotos() {
+    if (!db || !clientPhotoForm.clientId) return;
+    if (!window.confirm(t('admin.confirmClearClientPhotos', 'Clear this client photo pair? It will disappear from that client dashboard.'))) return;
+    await deleteDoc(doc(db, 'clientTransformations', clientPhotoForm.clientId));
+    setClientPhotoLive(null);
+    setClientPhotoForm((current) => ({ ...current, caption: '', before: null, after: null }));
+    setClientPhotoStatus(t('admin.clientPhotosCleared', 'Client photos cleared.'));
+  }
+
   async function saveVideo(event) {
     event.preventDefault();
-    setUploading(true);
+    setTaskUploading('video', true);
     setStatus('');
     try {
       const storagePath = await uploadFile(videoForm.file, 'video', 'videos');
@@ -1572,7 +1776,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
       }
       setStatus(t('admin.saved'));
     } finally {
-      setUploading(false);
+      setTaskUploading('video', false);
     }
   }
 
@@ -1866,6 +2070,26 @@ function AdminPanel({ language, onGo, overrides, t }) {
         <section className="tool-panel wide">
           <div className="panel-title">
             <ImageUp size={20} />
+            <h2>{t('admin.clientPhotos', 'Client before/after photos')}</h2>
+          </div>
+          <p className="admin-hint">{t('admin.clientPhotosHint', 'Upload one private before/after pair for a selected client. Only that client and admin accounts can see it in the app.')}</p>
+          <ClientPhotoEditor
+            clients={clients}
+            form={clientPhotoForm}
+            live={clientPhotoLive}
+            t={t}
+            uploading={Boolean(uploadingTasks.clientPhotos)}
+            onClientChange={loadClientPhotos}
+            onChange={(patch) => setClientPhotoForm((current) => ({ ...current, ...patch }))}
+            onSave={saveClientPhotos}
+            onClear={clearClientPhotos}
+          />
+          {clientPhotoStatus && <p className="form-status client-photo-status">{clientPhotoStatus}</p>}
+        </section>
+
+        <section className="tool-panel wide">
+          <div className="panel-title">
+            <ImageUp size={20} />
             <h2>{t('admin.gallery')}</h2>
           </div>
           <p className="admin-hint">{t('admin.galleryHint')}</p>
@@ -1878,7 +2102,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
                 live={liveResults[index]}
                 form={resultForms[slotId]}
                 t={t}
-                uploading={uploading}
+                uploading={Boolean(uploadingTasks[slotId])}
                 onChange={(patch) => setResultForms((current) => ({ ...current, [slotId]: { ...current[slotId], ...patch } }))}
                 onSave={() => saveResultSlot(slotId)}
                 onClear={() => clearResultSlot(slotId)}
@@ -1920,9 +2144,9 @@ function AdminPanel({ language, onGo, overrides, t }) {
               {t('admin.videoFile')}
               <input type="file" accept="video/*" onChange={(event) => setVideoForm({ ...videoForm, file: event.target.files?.[0] })} />
             </label>
-            <button className="primary-action compact" type="submit">
+            <button className="primary-action compact" type="submit" disabled={Boolean(uploadingTasks.video)}>
               <Upload size={18} />
-              {uploading ? t('admin.uploading') : t('admin.save')}
+              {uploadingTasks.video ? t('admin.uploading') : t('admin.save')}
             </button>
           </form>
           {adminVideos.length > 0 && (
