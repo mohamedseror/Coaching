@@ -32,8 +32,6 @@ export async function uploadToCloudinary(file, resourceType = 'image', folder = 
   }
 
   const data = await response.json();
-  return {
-  publicId: data.public_id,
-  resourceType: data.resource_type
+  return data.secure_url;
 };
-}
+
