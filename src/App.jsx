@@ -95,6 +95,12 @@ const metricPresets = [
   { id: 'energy', labelKey: 'admin.metricEnergy', unit: '/10', color: '#7b5aa6', direction: 'up' }
 ];
 
+const createCheckinMetric = (type = 'weight') => ({
+  id: `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  type,
+  value: ''
+});
+
 const getMetricPreset = (id) => metricPresets.find((metric) => metric.id === id) || metricPresets[0];
 
 const createMetricFromPreset = (presetId, t) => {
@@ -166,6 +172,36 @@ const formatChartValue = (value, language = 'en') =>
   }).format(value);
 
 const formatMetricValue = (value, unit, language) => `${formatChartValue(value, language)}${unit ? ` ${unit}` : ''}`;
+
+const isSameLocalDay = (timestamp, date = new Date()) => {
+  const seconds = timestamp?.seconds;
+  if (!seconds) return false;
+  const itemDate = new Date(seconds * 1000);
+  return (
+    itemDate.getFullYear() === date.getFullYear() &&
+    itemDate.getMonth() === date.getMonth() &&
+    itemDate.getDate() === date.getDate()
+  );
+};
+
+const formatProgressSummary = (entry, t, language) => {
+  const parts = Array.isArray(entry.metrics)
+    ? entry.metrics
+        .map((metric) => {
+          const preset = getMetricPreset(metric.type);
+          const value = Number.parseFloat(metric.value);
+          if (!Number.isFinite(value)) return '';
+          return `${metric.label || t(preset.labelKey, preset.id)}: ${formatMetricValue(value, metric.unit ?? preset.unit, language)}`;
+        })
+        .filter(Boolean)
+    : [];
+
+  if (!parts.length && entry.weight) parts.push(`${t('admin.weightLabel')}: ${entry.weight}`);
+  if (entry.waist) parts.push(`${t('admin.metricWaist', 'Waist')}: ${entry.waist} cm`);
+  if (entry.bodyFat) parts.push(`${t('admin.metricBodyFat', 'Body fat')}: ${entry.bodyFat}%`);
+  if (entry.energy) parts.push(`${t('admin.energyLabel')}: ${entry.energy}/10`);
+  return parts.length ? parts.join(' · ') : t('dashboard.noMeasurements', 'No measurements added');
+};
 
 function App() {
   const { t, language, dir, setLanguage } = useLanguage();
@@ -930,7 +966,7 @@ function Dashboard({ language, onGo, t }) {
   const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
   const videos = isAdmin ? allVideos : allVideos.filter((video) => !video.packageId || video.packageId === profile?.packageId);
   const [nutritionPlan, setNutritionPlan] = useState('');
-  const [progress, setProgress] = useState({ weight: '', energy: '7', reflection: '' });
+  const [progress, setProgress] = useState({ metrics: [createCheckinMetric('weight')], energy: '7', note: '' });
   const [progressHistory, setProgressHistory] = useState([]);
   const [myPhotos, setMyPhotos] = useState([]);
   const [myChart, setMyChart] = useState(null);
@@ -939,6 +975,7 @@ function Dashboard({ language, onGo, t }) {
 
   const isPasswordAccount = user?.providerData?.[0]?.providerId === 'password';
   const needsVerification = !isAdmin && isPasswordAccount && !user?.emailVerified;
+  const submittedToday = progressHistory.some((entry) => isSameLocalDay(entry.createdAt));
 
   async function handleResend() {
     setResendStatus('');
@@ -1007,15 +1044,61 @@ function Dashboard({ language, onGo, t }) {
   async function saveProgress(event) {
     event.preventDefault();
     setStatus('');
+    if (submittedToday) {
+      setStatus(t('dashboard.alreadySubmitted', 'You already sent today’s check-in. Come back tomorrow.'));
+      return;
+    }
+    const metrics = progress.metrics
+      .map((metric) => {
+        const preset = getMetricPreset(metric.type);
+        const value = Number.parseFloat(metric.value);
+        return {
+          type: preset.id,
+          label: t(preset.labelKey, preset.id),
+          unit: preset.unit,
+          value: Number.isFinite(value) ? value : null
+        };
+      })
+      .filter((metric) => metric.value != null);
+    if (!metrics.length && !progress.note.trim()) {
+      setStatus(t('dashboard.measurementRequired', 'Add at least one measurement or note before saving.'));
+      return;
+    }
+    const metricMap = metrics.reduce((acc, metric) => ({ ...acc, [metric.type]: metric.value }), {});
     if (db && user) {
       await addDoc(collection(db, 'progress'), {
         userId: user.uid,
-        ...progress,
+        metrics,
+        energy: progress.energy,
+        note: progress.note.trim(),
+        reflection: progress.note.trim(),
+        weight: metricMap.weight ?? '',
+        waist: metricMap.waist ?? '',
+        bodyFat: metricMap.bodyFat ?? '',
         createdAt: serverTimestamp()
       });
       await loadProgressHistory();
     }
+    setProgress({ metrics: [createCheckinMetric('weight')], energy: '7', note: '' });
     setStatus(t('dashboard.saved'));
+  }
+
+  function addProgressMetric() {
+    setProgress((current) => ({ ...current, metrics: [...current.metrics, createCheckinMetric('waist')] }));
+  }
+
+  function updateProgressMetric(metricId, patch) {
+    setProgress((current) => ({
+      ...current,
+      metrics: current.metrics.map((metric) => (metric.id === metricId ? { ...metric, ...patch } : metric))
+    }));
+  }
+
+  function removeProgressMetric(metricId) {
+    setProgress((current) => ({
+      ...current,
+      metrics: current.metrics.length > 1 ? current.metrics.filter((metric) => metric.id !== metricId) : current.metrics
+    }));
   }
 
   return (
@@ -1125,22 +1208,67 @@ function Dashboard({ language, onGo, t }) {
             <h2>{t('dashboard.progress')}</h2>
           </div>
           <form className="progress-form" onSubmit={saveProgress}>
-            <label>
-              {t('dashboard.weight')}
-              <input value={progress.weight} onChange={(event) => setProgress({ ...progress, weight: event.target.value })} />
-            </label>
-            <label>
-              {t('dashboard.energy')}
+            <div className="checkin-metric-list">
+              {progress.metrics.map((metric) => {
+                const preset = getMetricPreset(metric.type);
+                return (
+                  <div className="checkin-metric-row" key={metric.id}>
+                    <label>
+                      {t('dashboard.measurementType', 'Measurement')}
+                      <select value={metric.type} onChange={(event) => updateProgressMetric(metric.id, { type: event.target.value })}>
+                        {metricPresets
+                          .filter((item) => item.id !== 'energy')
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {t(item.labelKey)}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label>
+                      {t('dashboard.measurementValue', 'Value')}
+                      <div className="measurement-input-wrap">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={metric.value}
+                          onChange={(event) => updateProgressMetric(metric.id, { value: event.target.value })}
+                          placeholder={preset.unit}
+                        />
+                        <span>{preset.unit}</span>
+                      </div>
+                    </label>
+                    <button className="icon-button danger" type="button" onClick={() => removeProgressMetric(metric.id)} disabled={progress.metrics.length === 1} title={t('dashboard.removeMeasurement', 'Remove measurement')}>
+                      <X size={16} />
+                    </button>
+                  </div>
+                );
+              })}
+              <button className="switch-button checkin-add-button" type="button" onClick={addProgressMetric}>
+                <Plus size={16} />
+                {t('dashboard.addMeasurement', 'Add another measurement')}
+              </button>
+            </div>
+            <label className="energy-control">
+              <span>
+                {t('dashboard.energy')}
+                <strong>{progress.energy}/10</strong>
+              </span>
               <input type="range" min="1" max="10" value={progress.energy} onChange={(event) => setProgress({ ...progress, energy: event.target.value })} />
             </label>
             <label>
-              {t('dashboard.reflection')}
-              <textarea value={progress.reflection} onChange={(event) => setProgress({ ...progress, reflection: event.target.value })} />
+              {t('dashboard.notes', 'Notes')}
+              <textarea
+                value={progress.note}
+                onChange={(event) => setProgress({ ...progress, note: event.target.value })}
+                placeholder={t('dashboard.notesPlaceholder', "Anything Malek should know about today's check-in?")}
+              />
             </label>
-            <button className="primary-action compact" type="submit">
+            <button className="primary-action compact" type="submit" disabled={submittedToday}>
               <Save size={18} />
-              {t('dashboard.save')}
+              {submittedToday ? t('dashboard.submittedToday', 'Submitted today') : t('dashboard.save')}
             </button>
+            {submittedToday && <p className="field-hint">{t('dashboard.alreadySubmitted', "You already sent today's check-in. Come back tomorrow.")}</p>}
             {status && <p className="form-status">{status}</p>}
           </form>
           {progressHistory.length > 0 && (
@@ -1148,6 +1276,8 @@ function Dashboard({ language, onGo, t }) {
               <p className="admin-hint">{t('dashboard.history')}</p>
               {progressHistory.map((entry) => (
                 <div className="progress-entry" key={entry.id}>
+                  <span className="progress-summary">{formatProgressSummary(entry, t, language)}</span>
+                  {(entry.note || entry.reflection) && <p className="progress-note">{entry.note || entry.reflection}</p>}
                   <span>
                     {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
                   </span>
@@ -2037,6 +2167,8 @@ function AdminPanel({ language, onGo, overrides, t }) {
                     ) : (
                       clientProgress[client.id].map((entry) => (
                         <div className="progress-entry" key={entry.id}>
+                          <span className="progress-summary">{formatProgressSummary(entry, t, language)}</span>
+                          {(entry.note || entry.reflection) && <p className="progress-note">{entry.note || entry.reflection}</p>}
                           <span>
                             {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
                           </span>

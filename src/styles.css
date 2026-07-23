@@ -1646,6 +1646,62 @@ form,
   gap: 14px;
 }
 
+.checkin-metric-list {
+  display: grid;
+  gap: 12px;
+}
+
+.checkin-metric-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.9fr) minmax(120px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid var(--field-border);
+  background: var(--row-bg);
+}
+
+.checkin-metric-row .icon-button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+
+.measurement-input-wrap {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  border: 1px solid var(--field-border);
+  background: var(--field-bg);
+}
+
+.measurement-input-wrap input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.measurement-input-wrap span {
+  padding-inline: 10px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
+.checkin-add-button {
+  justify-self: start;
+}
+
+.energy-control > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.energy-control strong {
+  color: var(--brass);
+}
+
 .result-slots {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -1993,7 +2049,7 @@ form,
   padding: 7px 10px;
   border: 1px solid var(--field-border);
   background: rgba(168, 146, 84, 0.12);
-  color: var(--deep);
+  color: var(--brass);
   font-size: 0.78rem;
   font-weight: 900;
 }
@@ -2759,9 +2815,21 @@ textarea:focus {
   font-weight: 700;
 }
 
+.progress-entry .progress-summary {
+  display: block;
+}
+
+.progress-entry .progress-summary ~ span {
+  display: none;
+}
+
 .progress-entry p {
   margin: 6px 0 0;
   font-size: 0.9rem;
+}
+
+.progress-entry .progress-note ~ p {
+  display: none;
 }
 
 .guard-panel {
@@ -3196,6 +3264,14 @@ textarea:focus {
 
   .progress-chart-stats {
     grid-template-columns: 1fr;
+  }
+
+  .checkin-metric-row {
+    grid-template-columns: 1fr;
+  }
+
+  .checkin-metric-row .icon-button {
+    justify-self: end;
   }
 }
 
