@@ -1005,11 +1005,29 @@ p {
 }
 
 .coach-portrait {
-  display: grid;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 12px;
   margin: 0;
 }
 
+.coach-portrait figcaption {
+  position: absolute;
+  inset-block-end: 20px;
+  inset-inline-start: 20px;
+  z-index: 2;
+  display: inline-block;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffffff;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--brass);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
 
 .portrait-frame {
   position: relative;
@@ -1026,34 +1044,15 @@ p {
   background: var(--deep);
   box-shadow: var(--shadow-md);
   transform: translateZ(0);
-  
-  
 }
 
 .portrait-frame::before {
   position: absolute;
-  z-index: 1;
   inset: 0;
-  background:
-    linear-gradient(180deg, transparent 42%, rgba(9, 20, 19, 0.55) 100%),
-    linear-gradient(90deg, rgba(18, 60, 58, 0.2), transparent 38%);
+  z-index: 1;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.55) 0%, transparent 35%);
   content: '';
-}
-
-.portrait-frame::after {
-  position: absolute;
-  z-index: 2;
-  inset-block-end: 18px;
-  inset-inline-start: 18px;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  background: rgba(250, 245, 233, 0.9);
-  color: var(--deep);
-  font-size: 0.7rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  content: attr(data-label);
+  pointer-events: none;
 }
 
 .portrait-frame img {
