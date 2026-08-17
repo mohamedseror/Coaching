@@ -20,7 +20,6 @@ import {
   Plus,
   Save,
   Shield,
-  Sparkles,
   Sun,
   Trash2,
   Upload,
@@ -173,6 +172,95 @@ const formatChartValue = (value, language = 'en') =>
 
 const formatMetricValue = (value, unit, language) => `${formatChartValue(value, language)}${unit ? ` ${unit}` : ''}`;
 
+const parseChartDate = (date) => {
+  if (!date) return null;
+  const parsed = new Date(`${date}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const formatProjectedDate = (date, language = 'en') =>
+  new Intl.DateTimeFormat(language === 'ar' ? 'ar-EG' : 'en-US', {
+    month: 'long',
+    year: 'numeric'
+  }).format(date);
+
+const formatMonthEstimate = (months, language = 'en') => {
+  const rounded = Math.max(1, Math.round(months));
+  if (language === 'ar') {
+    return rounded === 1 ? 'شهر تقريبا' : `${formatChartValue(rounded, language)} أشهر تقريبا`;
+  }
+  return rounded === 1 ? 'approximately 1 month' : `approximately ${formatChartValue(rounded, language)} months`;
+};
+
+const getMetricProjection = (metric) => {
+  if (metric.goal === '') return { state: 'no-goal' };
+
+  const datedPoints = metric.points
+    .map((point) => ({ ...point, parsedDate: parseChartDate(point.date) }))
+    .filter((point) => point.parsedDate)
+    .sort((a, b) => a.parsedDate - b.parsedDate);
+
+  if (datedPoints.length < 2) return { state: 'insufficient' };
+
+  const first = datedPoints[0];
+  const latest = datedPoints[datedPoints.length - 1];
+  const goal = Number(metric.goal);
+  const current = latest.value;
+  const targetDelta = goal - current;
+
+  if (Math.abs(targetDelta) < 0.0001) return { state: 'reached' };
+
+  const desiredSign = Math.sign(targetDelta);
+  const elapsedDays = Math.max(1, (latest.parsedDate - first.parsedDate) / 86400000);
+  if (elapsedDays < 7) return { state: 'insufficient' };
+
+  const ratePerDay = (latest.value - first.value) / elapsedDays;
+  const rateSign = Math.sign(ratePerDay);
+  if (rateSign === 0) return { state: 'insufficient' };
+  if (rateSign !== desiredSign) return { state: 'moving-away' };
+
+  const segments = datedPoints.slice(1).map((point, index) => point.value - datedPoints[index].value);
+  const meaningfulSegments = segments.filter((change) => Math.abs(change) > 0.0001);
+  const towardSegments = meaningfulSegments.filter((change) => Math.sign(change) === desiredSign).length;
+  const consistency = meaningfulSegments.length ? towardSegments / meaningfulSegments.length : 0;
+  if (meaningfulSegments.length >= 3 && consistency < 0.55) return { state: 'inconsistent' };
+
+  const daysToTarget = Math.abs(targetDelta / ratePerDay);
+  if (!Number.isFinite(daysToTarget) || daysToTarget <= 0) return { state: 'insufficient' };
+
+  const monthsToTarget = daysToTarget / 30.4375;
+  if (monthsToTarget > 60) return { state: 'inconsistent' };
+
+  const estimatedDate = new Date(latest.parsedDate);
+  estimatedDate.setDate(estimatedDate.getDate() + Math.ceil(daysToTarget));
+
+  return {
+    state: 'estimate',
+    current,
+    goal,
+    ratePerMonth: ratePerDay * 30.4375,
+    monthsToTarget,
+    estimatedDate,
+    latestDate: latest.parsedDate,
+    consistency
+  };
+};
+
+const getProjectionCopy = (projection, metric, language, t) => {
+  if (projection.state === 'reached') return t('dashboard.projectionTargetReached', 'Target reached.');
+  if (projection.state === 'moving-away') return t('dashboard.projectionMovingAway', 'Your recent trend is moving away from the target, so no projection is shown yet.');
+  if (projection.state === 'inconsistent') return t('dashboard.projectionInconsistent', 'Your recent progress is inconsistent, so we need more data before estimating a reliable target date.');
+  if (projection.state !== 'estimate') return t('dashboard.projectionKeepRecording', 'Keep recording your progress to generate a target projection.');
+
+  const date = formatProjectedDate(projection.estimatedDate, language);
+  const months = formatMonthEstimate(projection.monthsToTarget, language);
+  const rate = formatMetricValue(Math.abs(projection.ratePerMonth), metric.unit, language);
+  if (language === 'ar') {
+    return `بناء على متوسط تقدمك الحالي، قد تصل إلى هدف ${metric.label} في ${months}. التاريخ التقديري: ${date}. متوسط التغير: ${rate} شهريا.`;
+  }
+  return `At your current average progress, you could reach your ${metric.label} target in ${months}. Estimated target date: ${date}. Average change: ${rate} per month.`;
+};
+
 const isSameLocalDay = (timestamp, date = new Date()) => {
   const seconds = timestamp?.seconds;
   if (!seconds) return false;
@@ -213,13 +301,35 @@ function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [pendingCheckout, setPendingCheckout] = useState(null);
   const [showIntro, setShowIntro] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const [activeSection, setActiveSection] = useState('home');
   const packageOverrides = usePackageOverrides();
 
   useEffect(() => {
     if (!showIntro) return undefined;
-    const timer = window.setTimeout(() => setShowIntro(false), 3400);
+    const timer = window.setTimeout(() => setShowIntro(false), 2000);
     return () => window.clearTimeout(timer);
   }, [showIntro]);
+
+  useEffect(() => {
+    if (view !== 'home') return undefined;
+    const sectionIds = ['home', 'about', 'packages', 'gallery'];
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target?.id) {
+          setActiveSection(visible[0].target.id);
+        }
+      },
+      { rootMargin: '-20% 0px -55% 0px', threshold: [0, 0.25, 0.5] }
+    );
+    sectionIds.forEach((id) => {
+      const node = document.getElementById(id);
+      if (node) observer.observe(node);
+    });
+    return () => observer.disconnect();
+  }, [view]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -251,6 +361,7 @@ function App() {
     <div className="app-shell" data-dir={dir}>
       {showIntro && <BrandIntro />}
       <Nav
+        activeSection={activeSection}
         isAdmin={isAdmin}
         language={language}
         onAuth={openAuth}
@@ -376,7 +487,7 @@ function WhatsAppButton({ t }) {
   );
 }
 
-function Nav({ isAdmin, language, onAuth, onGo, onLanguage, onLogout, onTheme, t, theme, user, view }) {
+function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLogout, onTheme, t, theme, user, view }) {
   const navItems = [
     ['home', t('nav.home')],
     ['about', t('nav.about')],
@@ -401,7 +512,13 @@ function Nav({ isAdmin, language, onAuth, onGo, onLanguage, onLogout, onTheme, t
 
       <nav className="main-nav" aria-label="Primary navigation">
         {navItems.map(([id, label]) => (
-          <button type="button" key={id} onClick={() => handleAnchor(id)} className={view === id ? 'active' : ''}>
+          <button
+            type="button"
+            key={id}
+            onClick={() => handleAnchor(id)}
+            className={view === 'home' && activeSection === id ? 'active' : ''}
+            aria-current={view === 'home' && activeSection === id ? 'page' : undefined}
+          >
             {label}
           </button>
         ))}
@@ -412,7 +529,7 @@ function Nav({ isAdmin, language, onAuth, onGo, onLanguage, onLogout, onTheme, t
           {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           <span>{theme === 'dark' ? t('nav.light', 'Light') : t('nav.dark', 'Dark')}</span>
         </button>
-        <button className="icon-button" type="button" onClick={() => onLanguage(language === 'ar' ? 'en' : 'ar')} title="Language">
+        <button className="icon-button" type="button" onClick={() => onLanguage(language === 'ar' ? 'en' : 'ar')} title={t('nav.language', 'Language')} aria-label={t('nav.language', 'Language')}>
           <Globe2 size={18} />
           <span>{language === 'ar' ? 'EN' : 'AR'}</span>
         </button>
@@ -479,13 +596,13 @@ function Hero({ t, onCheckout }) {
           <span>{t('hero.proof3', 'Private dashboard')}</span>
         </div>
         <div className="hero-actions">
-          <button className="primary-action angular" type="button" onClick={onCheckout}>
-            <Sparkles size={20} />
+          <button className="primary-action" type="button" onClick={onCheckout}>
             {t('hero.primary')}
+            <ArrowRight className="logical-arrow" size={18} aria-hidden="true" />
           </button>
           <a className="quiet-link" href="#gallery">
             {t('hero.secondary')}
-            <ChevronRight className="logical-chevron" size={18} />
+            <ChevronRight className="logical-chevron" size={18} aria-hidden="true" />
           </a>
         </div>
       </div>
@@ -493,7 +610,7 @@ function Hero({ t, onCheckout }) {
       <div className="elevation-visual" aria-label={t('hero.visualTitle')}>
         <div className={`hero-stage ${stageVisible ? 'is-visible' : ''}`} ref={stageRef}>
           <div className="coach-hero-frame">
-            <img src={coachPhoto} alt="Coach Malek" />
+            <img src={coachPhoto} alt={t('about.coachLabel')} />
           </div>
           <div className="weekly-system-card">
             <span>{t('hero.systemLabel', 'This week')}</span>
@@ -534,37 +651,46 @@ function Hero({ t, onCheckout }) {
 }
 
 function About({ t }) {
+  const [portraitFailed, setPortraitFailed] = useState(false);
+
   return (
-    <section id="about" className="section about-section">
+    <section id="about" className="section about-section" aria-labelledby="about-heading">
       <div className="section-heading">
         <p className="eyebrow">{t('about.eyebrow')}</p>
-        <h2>{t('about.title')}</h2>
+        <h2 id="about-heading">{t('about.title')}</h2>
       </div>
       <div className="about-grid">
-        <div className="coach-card">
-          <div className="portrait-frame">
-            <img
-              src={coachPhoto}
-              alt="Coach Malek"
-              onError={(event) => {
-                event.currentTarget.style.display = 'none';
-                event.currentTarget.nextSibling.style.display = 'block';
-              }}
-            />
-            <span>Malek</span>
+        <figure className="coach-portrait">
+          <div className="portrait-frame" data-label={t('about.coachLabel')}>
+            {!portraitFailed ? (
+              <img
+                src={coachPhoto}
+                alt={t('about.coachLabel')}
+                loading="lazy"
+                decoding="async"
+                onError={() => setPortraitFailed(true)}
+              />
+            ) : (
+              <span className="portrait-fallback" aria-hidden="true">
+                Malek
+              </span>
+            )}
           </div>
-          <blockquote>{t('about.quote')}</blockquote>
-        </div>
-        <div className="about-copy">
-          <p>{t('about.body')}</p>
-          <div className="stats-grid">
+          <figcaption>{t('about.coachLabel')}</figcaption>
+        </figure>
+        <div className="about-content">
+          <p className="about-lead">{t('about.body')}</p>
+          <blockquote className="coach-quote">
+            <p>{t('about.quote')}</p>
+          </blockquote>
+          <dl className="stats-grid">
             {stats.map((stat) => (
               <div className="stat-tile" key={stat.key}>
-                <strong>{stat.value}</strong>
-                <span>{t(`about.stats.${stat.key}`)}</span>
+                <dt>{t(`about.stats.${stat.key}`)}</dt>
+                <dd>{stat.value}</dd>
               </div>
             ))}
-          </div>
+          </dl>
         </div>
       </div>
     </section>
@@ -573,39 +699,44 @@ function About({ t }) {
 
 function Packages({ t, language, onCheckout, overrides }) {
   return (
-    <section id="packages" className="section packages-section">
+    <section id="packages" className="section packages-section" aria-labelledby="packages-heading">
       <div className="section-heading narrow">
         <p className="eyebrow">{t('packages.eyebrow')}</p>
-        <h2>{t('packages.title')}</h2>
+        <h2 id="packages-heading">{t('packages.title')}</h2>
       </div>
-      <div className="package-grid">
+      <div className="package-grid" role="list">
         {packages.map((pkg) => {
           const text = getPackageText(t, pkg.id, overrides, language);
           const price = getPackagePrice(pkg, overrides);
           const originalPrice = getPackageOriginalPrice(pkg, overrides);
           return (
-            <article className={`package-card interactive-card ${pkg.popular ? 'popular' : ''} ${pkg.accent}`} key={pkg.id}>
+            <article
+              className={`package-card ${pkg.popular ? 'popular' : ''} ${pkg.accent}`}
+              key={pkg.id}
+              role="listitem"
+              aria-label={text.name}
+            >
               {pkg.popular && <span className="popular-badge">{t('packages.popular')}</span>}
-              <div>
+              <header className="package-header">
                 <h3>{text.name}</h3>
                 <p>{text.tagline}</p>
-              </div>
+              </header>
               <div className="price-line">
                 {originalPrice && originalPrice > price && <del>{formatEgp(originalPrice, language)}</del>}
                 <strong>{formatEgp(price, language)}</strong>
                 <span>{t('packages.monthly')}</span>
               </div>
-              <ul>
+              <ul className="package-features">
                 {text.features.map((feature) => (
                   <li key={feature}>
-                    <Check size={18} />
+                    <Check size={16} aria-hidden="true" />
                     <span>{feature}</span>
                   </li>
                 ))}
               </ul>
               <button className="package-action" type="button" onClick={() => onCheckout(pkg.id)}>
                 {t('packages.cta')}
-                <ArrowRight className="logical-arrow" size={18} />
+                <ArrowRight className="logical-arrow" size={18} aria-hidden="true" />
               </button>
             </article>
           );
@@ -618,19 +749,23 @@ function Packages({ t, language, onCheckout, overrides }) {
 function Gallery({ t }) {
   const results = usePublicResults(fallbackTransformations);
   return (
-    <section id="gallery" className="section gallery-section">
+    <section id="gallery" className="section gallery-section" aria-labelledby="gallery-heading">
       <div className="section-heading split">
         <div>
           <p className="eyebrow">{t('gallery.eyebrow')}</p>
-          <h2>{t('gallery.title')}</h2>
+          <h2 id="gallery-heading">{t('gallery.title')}</h2>
         </div>
-        <p>{t('gallery.body')}</p>
+        <p className="section-lead">{t('gallery.body')}</p>
       </div>
-      <div className="transformation-grid">
-        {results.map((item) => (
-          <TransformationCard item={item} key={item.id} t={t} />
-        ))}
-      </div>
+      {results.length === 0 ? (
+        <p className="empty-state">{t('gallery.empty', 'Results will appear here soon.')}</p>
+      ) : (
+        <div className="transformation-grid" role="list">
+          {results.map((item) => (
+            <TransformationCard item={item} key={item.id} t={t} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -639,7 +774,7 @@ function TransformationCard({ item, t }) {
   const beforeUrl = useStorageUrl(item.beforePath || item.beforeUrl);
   const afterUrl = useStorageUrl(item.afterPath || item.afterUrl);
   return (
-    <article className="transformation-card">
+    <article className="transformation-card" role="listitem">
       <div className="before-after">
         <ImagePanel src={beforeUrl} label={t('gallery.before')} />
         <ImagePanel src={afterUrl} label={t('gallery.after')} after />
@@ -656,7 +791,11 @@ function TransformationCard({ item, t }) {
 function ImagePanel({ after, label, src }) {
   return (
     <div className={`image-panel ${after ? 'after' : 'before'}`}>
-      {src ? <img src={src} alt={label} /> : <span>{label}</span>}
+      {src ? (
+        <img src={src} alt={label} loading="lazy" decoding="async" />
+      ) : (
+        <span className="image-placeholder">{label}</span>
+      )}
     </div>
   );
 }
@@ -664,22 +803,22 @@ function ImagePanel({ after, label, src }) {
 function HowItWorks({ t }) {
   const items = t('how.items', []);
   return (
-    <section className="section how-section">
+    <section className="section how-section" aria-labelledby="how-heading">
       <div className="section-heading narrow">
         <p className="eyebrow">{t('how.eyebrow')}</p>
-        <h2>{t('how.title')}</h2>
+        <h2 id="how-heading">{t('how.title')}</h2>
       </div>
-      <div className="rhythm-list">
+      <ol className="rhythm-list">
         {items.map((item, index) => (
-          <article key={item.title}>
+          <li key={item.title}>
             <span className="rhythm-dot">{index + 1}</span>
             <div>
               <h3>{item.title}</h3>
               <p>{item.body}</p>
             </div>
-          </article>
+          </li>
         ))}
-      </div>
+      </ol>
     </section>
   );
 }
@@ -1441,17 +1580,26 @@ function ProgressChart({ chart, label, language = 'en', metrics, points, t }) {
 function ProgressMetricCard({ language, metric, t }) {
   const chartId = useId().replace(/:/g, '');
   const validPoints = metric.points;
-  const values = validPoints.map((point) => point.value);
+  const projection = getMetricProjection(metric);
+  const values = [
+    ...validPoints.map((point) => point.value),
+    ...(metric.goal !== '' ? [metric.goal] : [])
+  ];
   const min = Math.min(...values);
   const max = Math.max(...values);
   const range = max - min || 1;
-  const stepX = validPoints.length > 1 ? 100 / (validPoints.length - 1) : 0;
+  const actualMaxX = projection.state === 'estimate' ? 72 : 100;
+  const stepX = validPoints.length > 1 ? actualMaxX / (validPoints.length - 1) : 0;
+  const valueToY = (value) => 88 - ((value - min) / range) * 76;
   const coords = validPoints.map((point, i) => {
     const x = validPoints.length > 1 ? i * stepX : 50;
-    const y = 88 - ((point.value - min) / range) * 76;
+    const y = valueToY(point.value);
     return { x, y };
   });
+  const projectedStart = coords[coords.length - 1];
+  const projectedEnd = projection.state === 'estimate' ? { x: 100, y: valueToY(metric.goal) } : null;
   const polyline = coords.map((c) => `${c.x},${c.y}`).join(' ');
+  const projectionLine = projectedEnd && projectedStart ? `${projectedStart.x},${projectedStart.y} ${projectedEnd.x},${projectedEnd.y}` : '';
   const areaPath =
     coords.length > 1
       ? `M ${coords[0].x} ${coords[0].y} L ${coords.slice(1).map((c) => `${c.x} ${c.y}`).join(' L ')} L ${coords[coords.length - 1].x} 96 L ${coords[0].x} 96 Z`
@@ -1459,11 +1607,11 @@ function ProgressMetricCard({ language, metric, t }) {
   const start = validPoints[0].value;
   const latest = validPoints[validPoints.length - 1].value;
   const change = latest - start;
-  const reachedGoal = metric.goal !== '' && (metric.direction === 'down' ? latest <= metric.goal : latest >= metric.goal);
+  const reachedGoal = projection.state === 'reached';
   const positiveDirection =
     metric.direction === 'neutral' ? change === 0 : metric.direction === 'down' ? change <= 0 : change >= 0;
   const changeClass = positiveDirection ? 'positive' : 'negative';
-  const goalY = metric.goal !== '' ? 88 - ((metric.goal - min) / range) * 76 : null;
+  const goalY = metric.goal !== '' ? valueToY(metric.goal) : null;
 
   return (
     <div className="progress-chart" style={{ '--metric-color': metric.color }}>
@@ -1499,6 +1647,15 @@ function ProgressMetricCard({ language, metric, t }) {
           {reachedGoal ? t('dashboard.goalReached', 'Goal reached') : t('dashboard.goalInProgress', 'Goal in progress')}
         </div>
       )}
+      <div className={`projection-card ${projection.state}`}>
+        <span>{t('dashboard.projectionLabel', 'Target projection')}</span>
+        <p>{getProjectionCopy(projection, metric, language, t)}</p>
+      </div>
+      <div className="chart-legend" aria-hidden="true">
+        <span><i className="legend-line actual" />{t('dashboard.legendActual', 'Actual')}</span>
+        {projection.state === 'estimate' && <span><i className="legend-line projected" />{t('dashboard.legendProjected', 'Projected')}</span>}
+        {metric.goal !== '' && <span><i className="legend-line target" />{t('dashboard.legendTarget', 'Target')}</span>}
+      </div>
       <div className="progress-chart-visual" aria-hidden="true">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="progress-chart-svg">
           <defs>
@@ -1515,6 +1672,8 @@ function ProgressMetricCard({ language, metric, t }) {
           )}
           {areaPath && <path d={areaPath} fill={`url(#chartArea-${chartId})`} />}
           <polyline points={polyline} fill="none" className="progress-chart-line" vectorEffect="non-scaling-stroke" />
+          {projectionLine && <polyline points={projectionLine} fill="none" className="projected-chart-line" vectorEffect="non-scaling-stroke" />}
+          {projectedEnd && <circle cx={projectedEnd.x} cy={projectedEnd.y} r="2.8" className="projected-chart-dot" vectorEffect="non-scaling-stroke" />}
           {coords.map((c, i) => (
             <circle key={i} cx={c.x} cy={c.y} r="2.4" className="progress-chart-dot" vectorEffect="non-scaling-stroke" />
           ))}

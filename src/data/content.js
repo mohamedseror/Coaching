@@ -88,15 +88,15 @@ export const paymentMethods = ['instapay', 'vodafone'];
 // qr is optional: drop a QR code image in /public and set the filename here (e.g. '/instapay-qr.jpg').
 // Leave qr as null if you don't have one yet — the number alone will still show.
 export const paymentDetails = {
-  instapay: { label: 'InstaPay number', value: '01104273104', qr: '/instapay-qr.jpg' },
-  vodafone: { label: 'Vodafone Cash number', value: '01104273104', qr: '/vodafone-qr.jpg' }
+  instapay: { label: 'InstaPay number', value: '01069917067', qr: '/instapay-qr.jpg' },
+  vodafone: { label: 'Vodafone Cash number', value: '01069917067', qr: '/vodafone-qr.jpg' }
 };
 
 export const contactInfo = {
   whatsappNumber: '+201149470271',
   whatsappLink: 'https://wa.me/201149470271',
-  instagramHandle: 'c0avh.malek',
-  instagramLink: 'https://instagram.com/c0avh.malek',
+  instagramHandle: 'c0ach.malek',
+  instagramLink: 'https://instagram.com/c0ach.malek',
   facebookHandle: 'malek.tarek.449331',
   facebookLink: 'https://facebook.com/malek.tarek.449331'
 };

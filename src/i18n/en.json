@@ -16,6 +16,7 @@
     "light": "Light",
     "darkMode": "Dark mode",
     "lightMode": "Light mode",
+    "language": "Language",
     "book": "Book a call"
   },
   "hero": {
@@ -45,6 +46,7 @@
     "title": "Coaching that turns motivation into repeatable habits.",
     "body": "Malek helps clients build leaner, stronger bodies through practical programming, nutrition structure, and close follow-up. Every plan is designed around the person using it: schedule, food preferences, training level, and the honest pace they can sustain.",
     "quote": "A good transformation is not random intensity. It is a clear plan repeated long enough to become your normal.",
+    "coachLabel": "Coach Malek",
     "stats": {
       "clients": "clients coached",
       "experience": "years coaching",
