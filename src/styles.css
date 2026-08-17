@@ -1005,11 +1005,23 @@ p {
 }
 
 .coach-portrait {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 12px;
   margin: 0;
 }
 
+.coach-portrait figcaption {
+  display: inline-block;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--brass);
+}
 
 .portrait-frame {
   position: relative;
@@ -1026,34 +1038,6 @@ p {
   background: var(--deep);
   box-shadow: var(--shadow-md);
   transform: translateZ(0);
-  
-  
-}
-
-.portrait-frame::before {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  background:
-    linear-gradient(180deg, transparent 42%, rgba(9, 20, 19, 0.55) 100%),
-    linear-gradient(90deg, rgba(18, 60, 58, 0.2), transparent 38%);
-  content: '';
-}
-
-.portrait-frame::after {
-  position: absolute;
-  z-index: 2;
-  inset-block-end: 18px;
-  inset-inline-start: 18px;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  background: rgba(250, 245, 233, 0.9);
-  color: var(--deep);
-  font-size: 0.7rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  content: attr(data-label);
 }
 
 .portrait-frame img {
