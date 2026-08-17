@@ -675,8 +675,8 @@ function About({ t }) {
                 Malek
               </span>
             )}
+            <figcaption>{t('about.coachLabel')}</figcaption>
           </div>
-          <figcaption>{t('about.coachLabel')}</figcaption>
         </figure>
         <div className="about-content">
           <p className="about-lead">{t('about.body')}</p>

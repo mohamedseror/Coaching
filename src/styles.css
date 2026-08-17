@@ -900,7 +900,6 @@ p {
   background: var(--panel-bg);
 }
 
-:root[data-theme='dark'] .coach-portrait figcaption,
 :root[data-theme='dark'] .about-lead,
 :root[data-theme='dark'] .stat-tile dt {
   color: #d5ddd9;
@@ -1013,14 +1012,19 @@ p {
 }
 
 .coach-portrait figcaption {
+  position: absolute;
+  bottom: 22px;
+  inset-inline-start: 22px;
+  z-index: 2;
   display: inline-block;
   font-size: 0.95rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ink);
+  color: var(--paper);
   padding-bottom: 4px;
   border-bottom: 2px solid var(--brass);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 
 .portrait-frame {
