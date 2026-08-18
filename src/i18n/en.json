@@ -240,6 +240,15 @@
     "asking": "Thinking..."
   },
   "dashboard": {
+    "tabs": {
+      "overview": "Overview",
+      "nutrition": "Nutrition",
+      "dailyTracking": "Daily Tracking",
+      "progress": "Progress",
+      "gallery": "Before & After",
+      "training": "Training & Videos",
+      "profile": "Profile & Assessment"
+    },
     "backHome": "Back to home",
     "fallbackName": "Client",
     "verifyTitle": "Please verify your email",
@@ -288,9 +297,40 @@
     "save": "Save progress",
     "saved": "Progress saved",
     "locked": "Video library unlocks after your subscription is marked active.",
-    "planFallback": "Your nutrition plan will appear here once Malek assigns it."
+    "planFallback": "Your nutrition plan will appear here once Malek assigns it.",
+    "dailyFoodLog": "Daily Food Logging",
+    "waterTracker": "Water Intake Tracker",
+    "addMeal": "Add Meal",
+    "mealName": "Meal Name",
+    "plannedFood": "Planned Food",
+    "actualFood": "Actual Food",
+    "mealStatus": "Status",
+    "statusOptions": {
+      "as_planned": "As Planned",
+      "substituted": "Substituted",
+      "partial": "Partial",
+      "skipped": "Skipped"
+    },
+    "calories": "Calories (kcal)",
+    "protein": "Protein (g)",
+    "planned": "Planned",
+    "actual": "Actual",
+    "totals": "Daily Totals & Adherence",
+    "adherence": "Adherence",
+    "saveDailyLog": "Save Daily Food Log",
+    "proposedPlans": "Proposed Nutrition Plans",
+    "noProposedPlans": "No proposed plans pending review.",
+    "proposePlanCta": "Request AI Plan Proposal",
+    "planStatus": {
+      "pending_review": "Pending Admin Review",
+      "approved": "Approved & Active",
+      "rejected": "Rejected"
+    }
   },
   "admin": {
+    "proposedPlans": "Proposed Nutrition Plans Review",
+    "approvePlan": "Approve & Activate Plan",
+    "editPlan": "Edit Proposed Plan",
     "title": "Malek admin",
     "subtitle": "Manage clients, transformations, training videos, and package copy.",
     "guard": "Admin tools are available only to Malek's admin account.",

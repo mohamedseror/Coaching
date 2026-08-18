@@ -233,6 +233,15 @@
     "asking": "جاري التفكير..."
   },
   "dashboard": {
+    "tabs": {
+      "overview": "نظرة عامة",
+      "nutrition": "التغذية",
+      "dailyTracking": "التتبع اليومي",
+      "progress": "التقدم",
+      "gallery": "قبل وبعد",
+      "training": "التدريب والفيديوهات",
+      "profile": "الملف والتقييم"
+    },
     "backHome": "الرجوع للرئيسية",
     "fallbackName": "عميل",
     "verifyTitle": "من فضلك أكّد إيميلك",
@@ -270,9 +279,40 @@
     "save": "حفظ التقدم",
     "saved": "تم حفظ التقدم",
     "locked": "مكتبة الفيديو تفتح بعد تفعيل الاشتراك.",
-    "planFallback": "ستظهر خطة التغذية هنا عندما يضيفها مالك."
+    "planFallback": "ستظهر خطة التغذية هنا عندما يضيفها مالك.",
+    "dailyFoodLog": "سجل الطعام اليومي",
+    "waterTracker": "متبع شرب الماء",
+    "addMeal": "إضافة وجبة",
+    "mealName": "اسم الوجبة",
+    "plannedFood": "المخطط",
+    "actualFood": "الفعلي",
+    "mealStatus": "الحالة",
+    "statusOptions": {
+      "as_planned": "حسب الخطة",
+      "substituted": "بديل",
+      "partial": "جزئي",
+      "skipped": "تم تجاوزها"
+    },
+    "calories": "السعرات (د.س)",
+    "protein": "البروتين (جرام)",
+    "planned": "المخطط",
+    "actual": "الفعلي",
+    "totals": "المجموع اليومي والالتزام",
+    "adherence": "نسبة الالتزام",
+    "saveDailyLog": "حفظ سجل الطعام",
+    "proposedPlans": "الخطط المقترحة",
+    "noProposedPlans": "لا توجد خطط مقترحة معلقة.",
+    "proposePlanCta": "طلب اقتراح خطة بالذكاء الاصطناعي",
+    "planStatus": {
+      "pending_review": "قيد المراجعة",
+      "approved": "معتمدة ونشطة",
+      "rejected": "مرفوضة"
+    }
   },
   "admin": {
+    "proposedPlans": "مراجعة الخطط الغذائية المقترحة",
+    "approvePlan": "اعتماد وتفعيل الخطة",
+    "editPlan": "تعديل الخطة المقترحة",
     "title": "إدارة مالك",
     "subtitle": "إدارة العملاء، التحولات، فيديوهات التدريب، وتفاصيل الباقات.",
     "guard": "أدوات الإدارة متاحة فقط لحساب مالك الإداري.",
