@@ -32,6 +32,7 @@ import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
 import {
   addDoc,
+  askAiCoach,
   collection,
   db,
   deleteDoc,
@@ -289,6 +290,32 @@ const formatProgressSummary = (entry, t, language) => {
   if (entry.bodyFat) parts.push(`${t('admin.metricBodyFat', 'Body fat')}: ${entry.bodyFat}%`);
   if (entry.energy) parts.push(`${t('admin.energyLabel')}: ${entry.energy}/10`);
   return parts.length ? parts.join(' · ') : t('dashboard.noMeasurements', 'No measurements added');
+};
+
+
+const postureOptions = [
+  { id: 'normal', icon: '✨' },
+  { id: 'forward_head', icon: '🗣️' },
+  { id: 'rounded_shoulders', icon: '🧍' },
+  { id: 'kyphosis', icon: '🧎' },
+  { id: 'lordosis', icon: '🕺' },
+  { id: 'anterior_pelvic_tilt', icon: '🚶' },
+  { id: 'posterior_pelvic_tilt', icon: '🕴️' },
+  { id: 'scoliosis', icon: '📐' },
+  { id: 'flat_back', icon: '📏' },
+  { id: 'uneven_shoulders', icon: '⚖️' },
+  { id: 'knock_knees', icon: '🦵' },
+  { id: 'bow_legs', icon: '🦵' }
+];
+
+const calculateBmrTdee = (gender, age, ht, w, act) => {
+  const numAge = Number(age) || 25;
+  const numHt = Number(ht) || 170;
+  const numW = Number(w) || 70;
+  const numAct = Number(act) || 1.375;
+  const bmr = 10 * numW + 6.25 * numHt - 5 * numAge + (gender === 'f' ? -161 : 5);
+  const tdee = Math.round(bmr * numAct);
+  return { bmr, tdee };
 };
 
 function App() {
@@ -1101,7 +1128,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
 }
 
 function Dashboard({ language, onGo, t }) {
-  const { user, profile, hasActiveSubscription, isAdmin, resendVerification } = useAuth();
+  const { user, profile, hasActiveSubscription, isAdmin, resendVerification, refreshProfile } = useAuth();
   const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
   const videos = isAdmin ? allVideos : allVideos.filter((video) => !video.packageId || video.packageId === profile?.packageId);
   const [nutritionPlan, setNutritionPlan] = useState('');
@@ -1287,6 +1314,17 @@ function Dashboard({ language, onGo, t }) {
             {t('dashboard.pendingCta')}
           </button>
         </div>
+      ) : !profile?.onboardingCompleted ? (
+        <OnboardingWizard
+          profile={profile}
+          t={t}
+          onComplete={async (updates) => {
+            if (db && user) {
+              await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
+              await refreshProfile();
+            }
+          }}
+        />
       ) : (
       <div className="dashboard-grid">
         <section className="tool-panel wide">
@@ -1314,6 +1352,10 @@ function Dashboard({ language, onGo, t }) {
             <h2>{t('dashboard.nutrition')}</h2>
           </div>
           <p className="nutrition-copy">{nutritionPlan || t('dashboard.planFallback')}</p>
+        </section>
+
+        <section className="tool-panel wide">
+          <AiNutritionCoach t={t} user={user} />
         </section>
 
         {myPhotos.length > 0 && (
@@ -2704,3 +2746,348 @@ function Footer({ t }) {
 }
 
 export default App;
+
+function OnboardingWizard({ onComplete, profile, t }) {
+  const [step, setStep] = useState(1);
+  const [form, setForm] = useState({
+    gender: profile?.gender || 'm',
+    age: profile?.age || 25,
+    height: profile?.height || 175,
+    weight: profile?.weight || 80,
+    targetWeight: profile?.targetWeight || 72,
+    activityLevel: profile?.activityLevel || 1.375,
+    mainGoal: profile?.mainGoal || 'lose_fat',
+    postureConditions: profile?.postureConditions || ['normal'],
+    workoutDaysPerWeek: profile?.boostTrialAssessment?.workoutDaysPerWeek || 4,
+    dietAdherenceLevel: profile?.boostTrialAssessment?.dietAdherenceLevel || 'medium',
+    primaryObstacle: profile?.boostTrialAssessment?.primaryObstacle || 'time_management',
+    coachingCommitment: profile?.boostTrialAssessment?.coachingCommitment || 'high'
+  });
+  const [saving, setSaving] = useState(false);
+
+  const togglePosture = (id) => {
+    setForm((prev) => {
+      let current = [...prev.postureConditions];
+      if (id === 'normal') {
+        return { ...prev, postureConditions: ['normal'] };
+      }
+      current = current.filter((item) => item !== 'normal');
+      if (current.includes(id)) {
+        current = current.filter((item) => item !== id);
+        if (current.length === 0) current = ['normal'];
+      } else {
+        current.push(id);
+      }
+      return { ...prev, postureConditions: current };
+    });
+  };
+
+  const { tdee } = calculateBmrTdee(form.gender, form.age, form.height, form.weight, form.activityLevel);
+  const isLoss = form.mainGoal === 'lose_fat';
+  const isGain = form.mainGoal === 'build_muscle';
+  const delta = isLoss ? -500 : isGain ? 300 : 0;
+  const targetCalMid = Math.max(1200, Math.round((tdee + delta) / 50) * 50);
+  const calMin = targetCalMid - 50;
+  const calMax = targetCalMid + 50;
+  const proteinMin = Math.round(1.8 * Number(form.targetWeight || form.weight));
+  const proteinMax = Math.round(2.2 * Number(form.targetWeight || form.weight));
+
+  const handleFinish = async () => {
+    setSaving(true);
+    const updates = {
+      onboardingCompleted: true,
+      gender: form.gender,
+      age: Number(form.age),
+      height: Number(form.height),
+      weight: Number(form.weight),
+      targetWeight: Number(form.targetWeight),
+      activityLevel: Number(form.activityLevel),
+      mainGoal: form.mainGoal,
+      calculatedTdee: tdee,
+      targetCaloriesMin: calMin,
+      targetCaloriesMax: calMax,
+      targetProteinMin: proteinMin,
+      targetProteinMax: proteinMax,
+      postureConditions: form.postureConditions,
+      boostTrialAssessment: {
+        workoutDaysPerWeek: Number(form.workoutDaysPerWeek),
+        dietAdherenceLevel: form.dietAdherenceLevel,
+        primaryObstacle: form.primaryObstacle,
+        coachingCommitment: form.coachingCommitment
+      },
+      updatedAt: serverTimestamp()
+    };
+    await onComplete(updates);
+    setSaving(false);
+  };
+
+  return (
+    <div className="onboarding-wizard-container">
+      <div className="onboarding-header">
+        <p className="eyebrow">{t('onboarding.eyebrow')}</p>
+        <h2>{t('onboarding.title')}</h2>
+        <p className="onboarding-subtitle">{t('onboarding.subtitle')}</p>
+        <div className="wizard-steps-indicator">
+          {[1, 2, 3, 4].map((s) => (
+            <div key={s} className={`wizard-step-pill ${step === s ? 'active' : step > s ? 'completed' : ''}`}>
+              <span>{s}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {step === 1 && (
+        <div className="wizard-step-panel">
+          <h3>{t('onboarding.step1Title')}</h3>
+          <div className="wizard-form-grid">
+            <label>
+              {t('onboarding.gender')}
+              <select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}>
+                <option value="m">{t('onboarding.male')}</option>
+                <option value="f">{t('onboarding.female')}</option>
+              </select>
+            </label>
+            <label>
+              {t('onboarding.age')}
+              <input type="number" value={form.age} onChange={(e) => setForm({ ...form, age: e.target.value })} min={15} max={90} />
+            </label>
+            <label>
+              {t('onboarding.height')}
+              <input type="number" value={form.height} onChange={(e) => setForm({ ...form, height: e.target.value })} min={120} max={230} />
+            </label>
+            <label>
+              {t('onboarding.weight')}
+              <input type="number" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} min={30} max={250} />
+            </label>
+            <label>
+              {t('onboarding.targetWeight')}
+              <input type="number" value={form.targetWeight} onChange={(e) => setForm({ ...form, targetWeight: e.target.value })} min={30} max={250} />
+            </label>
+            <label>
+              {t('onboarding.goal')}
+              <select value={form.mainGoal} onChange={(e) => setForm({ ...form, mainGoal: e.target.value })}>
+                <option value="lose_fat">{t('onboarding.goals.lose_fat')}</option>
+                <option value="maintain">{t('onboarding.goals.maintain')}</option>
+                <option value="build_muscle">{t('onboarding.goals.build_muscle')}</option>
+              </select>
+            </label>
+            <label className="wide">
+              {t('onboarding.activity')}
+              <select value={form.activityLevel} onChange={(e) => setForm({ ...form, activityLevel: e.target.value })}>
+                <option value={1.2}>{t('onboarding.activityLevels.sedentary')}</option>
+                <option value={1.375}>{t('onboarding.activityLevels.lightly_active')}</option>
+                <option value={1.55}>{t('onboarding.activityLevels.moderately_active')}</option>
+                <option value={1.725}>{t('onboarding.activityLevels.very_active')}</option>
+              </select>
+            </label>
+          </div>
+          <div className="wizard-actions">
+            <span />
+            <button className="primary-action compact" type="button" onClick={() => setStep(2)}>
+              {t('onboarding.nextStep')} <ArrowRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="wizard-step-panel">
+          <h3>{t('onboarding.step2Title')}</h3>
+          <p className="admin-hint">{t('onboarding.postureSubtitle')}</p>
+          <div className="posture-card-grid">
+            {postureOptions.map((opt) => {
+              const selected = form.postureConditions.includes(opt.id);
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`posture-card ${selected ? 'selected' : ''}`}
+                  onClick={() => togglePosture(opt.id)}
+                >
+                  <span className="posture-icon">{opt.icon}</span>
+                  <strong>{t(`onboarding.postures.${opt.id}`)}</strong>
+                  {selected && <Check size={16} className="posture-check" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="wizard-actions">
+            <button className="switch-button" type="button" onClick={() => setStep(1)}>
+              <ArrowLeft size={16} /> {t('onboarding.prevStep')}
+            </button>
+            <button className="primary-action compact" type="button" onClick={() => setStep(3)}>
+              {t('onboarding.nextStep')} <ArrowRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="wizard-step-panel">
+          <h3>{t('onboarding.step3Title')}</h3>
+          <p className="admin-hint">{t('onboarding.boostSubtitle')}</p>
+          <div className="wizard-form-grid">
+            <label>
+              {t('onboarding.workoutDays')}
+              <input type="number" min={1} max={7} value={form.workoutDaysPerWeek} onChange={(e) => setForm({ ...form, workoutDaysPerWeek: e.target.value })} />
+            </label>
+            <label>
+              {t('onboarding.dietAdherence')}
+              <select value={form.dietAdherenceLevel} onChange={(e) => setForm({ ...form, dietAdherenceLevel: e.target.value })}>
+                <option value="low">{t('onboarding.low')}</option>
+                <option value="medium">{t('onboarding.medium')}</option>
+                <option value="high">{t('onboarding.high')}</option>
+              </select>
+            </label>
+            <label>
+              {t('onboarding.primaryObstacle')}
+              <select value={form.primaryObstacle} onChange={(e) => setForm({ ...form, primaryObstacle: e.target.value })}>
+                <option value="time_management">{t('onboarding.obstacles.time_management')}</option>
+                <option value="meal_prep">{t('onboarding.obstacles.meal_prep')}</option>
+                <option value="consistency">{t('onboarding.obstacles.consistency')}</option>
+                <option value="motivation">{t('onboarding.obstacles.motivation')}</option>
+              </select>
+            </label>
+            <label>
+              {t('onboarding.commitment')}
+              <select value={form.coachingCommitment} onChange={(e) => setForm({ ...form, coachingCommitment: e.target.value })}>
+                <option value="medium">{t('onboarding.medium')}</option>
+                <option value="high">{t('onboarding.high')}</option>
+              </select>
+            </label>
+          </div>
+          <div className="wizard-actions">
+            <button className="switch-button" type="button" onClick={() => setStep(2)}>
+              <ArrowLeft size={16} /> {t('onboarding.prevStep')}
+            </button>
+            <button className="primary-action compact" type="button" onClick={() => setStep(4)}>
+              {t('onboarding.nextStep')} <ArrowRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 4 && (
+        <div className="wizard-step-panel">
+          <h3>{t('onboarding.step4Title')}</h3>
+          <div className="target-summary-cards">
+            <div className="target-summary-card">
+              <span>{t('onboarding.tdeeLabel')}</span>
+              <strong>{tdee} kcal/day</strong>
+            </div>
+            <div className="target-summary-card highlight">
+              <span>{t('onboarding.calorieTargetLabel')}</span>
+              <strong>{calMin} - {calMax} kcal/day</strong>
+            </div>
+            <div className="target-summary-card">
+              <span>{t('onboarding.proteinTargetLabel')}</span>
+              <strong>{proteinMin} - {proteinMax} g/day</strong>
+            </div>
+          </div>
+          <div className="posture-summary-box">
+            <strong>{t('onboarding.postureSummary')}</strong>
+            <div className="posture-chip-list">
+              {form.postureConditions.map((cond) => (
+                <span key={cond} className="posture-chip">{t(`onboarding.postures.${cond}`)}</span>
+              ))}
+            </div>
+          </div>
+          <div className="wizard-actions">
+            <button className="switch-button" type="button" onClick={() => setStep(3)}>
+              <ArrowLeft size={16} /> {t('onboarding.prevStep')}
+            </button>
+            <button className="primary-action compact" type="button" onClick={handleFinish} disabled={saving}>
+              <Save size={18} /> {saving ? t('admin.uploading') : t('onboarding.completeOnboarding')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AiNutritionCoach({ t, user }) {
+  const [prompt, setPrompt] = useState('');
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [remaining, setRemaining] = useState(10);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!db || !user) return undefined;
+    const unsub = onSnapshot(doc(db, 'aiUsage', user.uid), (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        const todayStr = new Date().toISOString().split('T')[0];
+        if (data.date === todayStr) {
+          const limit = data.dailyLimit ?? 10;
+          const used = data.questionsUsed ?? 0;
+          setRemaining(Math.max(0, limit - used));
+        } else {
+          setRemaining(data.dailyLimit ?? 10);
+        }
+      }
+    }, () => {});
+    return () => unsub();
+  }, [user]);
+
+  const handleAsk = async (e) => {
+    e.preventDefault();
+    if (!prompt.trim() || loading || remaining <= 0) return;
+
+    const userQ = prompt.trim();
+    setPrompt('');
+    setErrorMsg('');
+    setMessages((prev) => [...prev, { role: 'user', text: userQ }]);
+    setLoading(true);
+
+    try {
+      const res = await askAiCoach({ prompt: userQ });
+      if (!res.allowed) {
+        setErrorMsg(res.reply || t('aiCoach.limitReached'));
+      } else {
+        setMessages((prev) => [...prev, { role: 'ai', text: res.reply }]);
+        if (res.remaining != null) setRemaining(res.remaining);
+      }
+    } catch (err) {
+      setErrorMsg(err.message || t('auth.errors.generic'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="ai-coach-panel">
+      <div className="panel-title">
+        <Flame size={20} />
+        <div>
+          <h2>{t('aiCoach.title')}</h2>
+          <span className="ai-remaining-badge">
+            {remaining} {t('aiCoach.remaining')}
+          </span>
+        </div>
+      </div>
+      <div className="ai-chat-history">
+        {messages.map((msg, idx) => (
+          <div key={idx} className={`ai-chat-bubble ${msg.role}`}>
+            <strong>{msg.role === 'user' ? 'You' : 'Coach AI'}:</strong>
+            <p>{msg.text}</p>
+          </div>
+        ))}
+      </div>
+      {errorMsg && <p className="form-error">{errorMsg}</p>}
+      <form onSubmit={handleAsk} className="ai-chat-form">
+        <input
+          type="text"
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder={remaining > 0 ? t('aiCoach.askPlaceholder') : t('aiCoach.limitReached')}
+          disabled={loading || remaining <= 0}
+        />
+        <button className="primary-action compact" type="submit" disabled={loading || remaining <= 0 || !prompt.trim()}>
+          {loading ? t('aiCoach.asking') : t('aiCoach.send')}
+        </button>
+      </form>
+    </div>
+  );
+}

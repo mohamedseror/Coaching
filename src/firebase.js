@@ -62,6 +62,13 @@ async function createPaymobPayment(payload) {
   return result.data;
 }
 
+async function askAiCoach(payload) {
+  if (!functions) throw new Error('Firebase functions are not configured.');
+  const callable = httpsCallable(functions, 'askAiCoach');
+  const result = await callable(payload);
+  return result.data;
+}
+
 const ensureFirebase = () => {
   if (!app) {
     throw new Error('Firebase is not configured. Copy .env.example to .env.local and add your project keys.');
@@ -70,6 +77,7 @@ const ensureFirebase = () => {
 
 export {
   addDoc,
+  askAiCoach,
   auth,
   collection,
   createPaymobPayment,
@@ -78,6 +86,7 @@ export {
   deleteDoc,
   doc,
   ensureFirebase,
+  functions,
   getDoc,
   getDocs,
   getDownloadURL,

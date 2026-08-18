@@ -18,6 +18,11 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /aiUsage/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if isAdmin();
+    }
+
     match /packages/{packageId} {
       allow read: if true;
       allow write: if isAdmin();

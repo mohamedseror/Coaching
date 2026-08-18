@@ -1,17 +1,5 @@
 /**
- * Paymob payment backend for Elevate with Malek.
- *
- * Two functions:
- *  - createPaymobPayment: called from the website when a client wants to pay.
- *    Talks to Paymob (auth -> order -> payment key) and returns an iframe URL.
- *  - paymobWebhook: Paymob calls this automatically after a payment succeeds
- *    or fails. We verify it really came from Paymob (HMAC check) before
- *    trusting it, then update Firestore so the client's account activates.
- *
- * Secrets (PAYMOB_API_KEY, PAYMOB_HMAC_SECRET) are read from Firebase's
- * secret manager, never hardcoded here. Set them with:
- *   firebase functions:secrets:set PAYMOB_API_KEY
- *   firebase functions:secrets:set PAYMOB_HMAC_SECRET
+ * Paymob payment backend & AI Nutrition Coach backend for Elevate with Malek.
  */
 
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
@@ -20,18 +8,21 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const fetch = require('node-fetch');
 
-admin.initializeApp();
+if (!admin.apps.length) {
+  admin.initializeApp();
+}
 const db = admin.firestore();
 
 const PAYMOB_API_KEY = defineSecret('PAYMOB_API_KEY');
 const PAYMOB_HMAC_SECRET = defineSecret('PAYMOB_HMAC_SECRET');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 
 const INTEGRATION_ID = 5774756;
 const IFRAME_ID = 1059813;
 
 const PAYMOB_BASE = 'https://accept.paymob.com/api';
 
-// --- Step 1-3 of Paymob's classic "Accept" flow: auth -> order -> payment key ---
+// --- Step 1-3 of Paymob's classic "Accept" flow ---
 async function createPaymobIframeUrl({ amountCents, merchantOrderId, name, email, phone }, apiKey) {
   const authRes = await fetch(`${PAYMOB_BASE}/auth/tokens`, {
     method: 'POST',
@@ -113,8 +104,6 @@ exports.createPaymobPayment = onCall({ secrets: [PAYMOB_API_KEY] }, async (reque
   return { iframeUrl, merchantOrderId };
 });
 
-// --- Verify Paymob's "Transaction Processed Callback" really came from Paymob ---
-// Field order is fixed by Paymob's documentation - do not reorder.
 const HMAC_FIELDS = [
   'amount_cents',
   'created_at',
@@ -193,5 +182,126 @@ exports.paymobWebhook = onRequest({ secrets: [PAYMOB_HMAC_SECRET] }, async (req,
   } catch (err) {
     console.error('Paymob webhook error:', err);
     res.status(500).send('Webhook processing error');
+  }
+});
+
+/**
+ * AI Nutrition Coach Cloud Function with Atomic Usage Limits & Rate Controls
+ */
+const DEFAULT_DAILY_LIMIT = 10;
+const GEMINI_MODEL = 'gemini-2.0-flash';
+
+exports.askAiCoach = onCall({ secrets: [GEMINI_API_KEY] }, async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError('unauthenticated', 'You must be logged in to ask the AI coach.');
+  }
+
+  const userId = request.auth.uid;
+  const prompt = String(request.data?.prompt || '').trim();
+
+  if (!prompt) {
+    throw new HttpsError('invalid-argument', 'Prompt cannot be empty.');
+  }
+  if (prompt.length > 500) {
+    throw new HttpsError('invalid-argument', 'Prompt exceeds the maximum allowed length of 500 characters.');
+  }
+
+  const apiKey = process.env.VITE_GEMINI_API_KEY || (GEMINI_API_KEY.value ? GEMINI_API_KEY.value() : '');
+  if (!apiKey) {
+    throw new HttpsError('failed-precondition', 'AI Service is not currently configured.');
+  }
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const aiUsageRef = db.collection('aiUsage').doc(userId);
+
+  // Atomic transaction to enforce daily limit & rate limiting
+  const usageResult = await db.runTransaction(async (transaction) => {
+    const docSnap = await transaction.get(aiUsageRef);
+    let data = docSnap.exists ? docSnap.data() : null;
+
+    let dailyLimit = data?.dailyLimit ?? DEFAULT_DAILY_LIMIT;
+    let questionsUsed = data?.questionsUsed ?? 0;
+    let date = data?.date ?? todayStr;
+    let lastRequestTime = data?.lastRequestTime ?? 0;
+
+    const now = Date.now();
+    if (now - lastRequestTime < 3000) {
+      throw new HttpsError('resource-exhausted', 'Please wait a few seconds before asking another question.');
+    }
+
+    // Reset counter if a new day has arrived
+    if (date !== todayStr) {
+      date = todayStr;
+      questionsUsed = 0;
+    }
+
+    if (questionsUsed >= dailyLimit) {
+      const remaining = Math.max(0, dailyLimit - questionsUsed);
+      return { allowed: false, remaining, dailyLimit, questionsUsed };
+    }
+
+    questionsUsed += 1;
+    const remaining = Math.max(0, dailyLimit - questionsUsed);
+
+    transaction.set(
+      aiUsageRef,
+      {
+        userId,
+        date: todayStr,
+        questionsUsed,
+        dailyLimit,
+        lastRequestTime: now,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      },
+      { merge: true }
+    );
+
+    return { allowed: true, remaining, dailyLimit, questionsUsed };
+  });
+
+  if (!usageResult.allowed) {
+    return {
+      allowed: false,
+      reply: "You've reached your daily AI question limit. Your questions will be available again tomorrow.",
+      remaining: 0,
+      dailyLimit: usageResult.dailyLimit
+    };
+  }
+
+  // Call recommended Gemini model REST endpoint
+  const systemContext = "You are Coach Malek's AI Nutrition & Fitness Assistant for the 'Elevate with Malek' coaching platform. Provide encouraging, scientifically accurate, concise advice regarding nutrition, fitness, posture, and wellness. Keep responses focused and under 150 words.";
+
+  try {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: `${systemContext}\n\nClient Question: ${prompt}` }]
+          }
+        ]
+      })
+    });
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      console.error('Gemini API Error:', errData);
+      throw new HttpsError('internal', errData?.error?.message || 'Failed to reach AI service.');
+    }
+
+    const resData = await response.json();
+    const replyText = resData?.candidates?.[0]?.content?.parts?.[0]?.text || "I'm sorry, I couldn't generate a response right now.";
+
+    return {
+      allowed: true,
+      reply: replyText.trim(),
+      remaining: usageResult.remaining,
+      dailyLimit: usageResult.dailyLimit
+    };
+  } catch (error) {
+    console.error('Error invoking Gemini:', error);
+    throw new HttpsError('internal', error.message || 'Error processing AI request.');
   }
 });

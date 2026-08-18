@@ -87,6 +87,18 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
+  const refreshProfile = async () => {
+    if (!auth?.currentUser || !db) return null;
+    const userRef = doc(db, 'users', auth.currentUser.uid);
+    const snapshot = await getDoc(userRef);
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      setProfile(data);
+      return data;
+    }
+    return null;
+  };
+
   const value = useMemo(
     () => ({
       user,
@@ -96,6 +108,7 @@ export function AuthProvider({ children }) {
       configured: hasFirebaseConfig,
       isAdmin: profile?.role === 'admin',
       hasActiveSubscription: profile?.subscriptionStatus === 'active',
+      refreshProfile,
       async login(email, password) {
         setAuthError('');
         const credentials = await signInWithEmailAndPassword(auth, email, password);
