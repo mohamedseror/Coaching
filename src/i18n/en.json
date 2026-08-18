@@ -161,6 +161,84 @@
       "generic": "Something went wrong. Please try again."
     }
   },
+  "onboarding": {
+    "eyebrow": "Welcome to Elevate",
+    "title": "Client Onboarding & Assessment",
+    "subtitle": "Let's set up your profile, posture assessment, and coaching goals.",
+    "step1Title": "Physical Profile & Goals",
+    "step2Title": "Postural Assessment",
+    "step3Title": "Boost Trial Assessment",
+    "step4Title": "Your Customized Target Plan",
+    "age": "Age",
+    "gender": "Gender",
+    "male": "Male",
+    "female": "Female",
+    "height": "Height (cm)",
+    "weight": "Current Weight (kg)",
+    "targetWeight": "Target Weight (kg)",
+    "activity": "Daily Activity Level",
+    "goal": "Primary Goal",
+    "goals": {
+      "lose_fat": "Lose Fat & Lean Down",
+      "maintain": "Maintain Weight & Improve Health",
+      "build_muscle": "Build Muscle & Gain Strength"
+    },
+    "activityLevels": {
+      "sedentary": "Sedentary (desk job, minimal movement)",
+      "lightly_active": "Lightly Active (1-3 workout days/week)",
+      "moderately_active": "Moderately Active (3-5 workout days/week)",
+      "very_active": "Very Active (6-7 intense workout days/week)"
+    },
+    "postureSubtitle": "Select any posture alignment traits that apply to you for custom mobility guidance.",
+    "postureSelectedCount": "selected posture conditions",
+    "boostSubtitle": "Evaluate your current coaching readiness to help us tailor your program.",
+    "workoutDays": "Planned Workouts Per Week",
+    "dietAdherence": "Nutrition Adherence Level",
+    "primaryObstacle": "Primary Coaching Challenge",
+    "commitment": "Coaching Commitment Level",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "obstacles": {
+      "time_management": "Time & Busy Schedule",
+      "meal_prep": "Meal Planning & Cooking",
+      "consistency": "Staying Consistent Long-term",
+      "motivation": "Lack of Motivation & Structure"
+    },
+    "summaryTitle": "Your Personalized Target Strategy",
+    "tdeeLabel": "Estimated Maintenance (TDEE)",
+    "calorieTargetLabel": "Suggested Daily Calorie Range",
+    "proteinTargetLabel": "Suggested Daily Protein Range",
+    "postureSummary": "Postural Assessment Focus",
+    "postureNone": "Normal posture selected - no specific alignments flagged.",
+    "nextStep": "Continue to next step",
+    "prevStep": "Previous step",
+    "completeOnboarding": "Complete Onboarding & Enter Dashboard",
+    "editProfile": "Edit Profile & Onboarding Settings",
+    "postures": {
+      "forward_head": "Forward Head Posture",
+      "rounded_shoulders": "Rounded Shoulders",
+      "kyphosis": "Kyphosis (Upper Back Curve)",
+      "lordosis": "Lordosis (Exaggerated Lower Curve)",
+      "anterior_pelvic_tilt": "Anterior Pelvic Tilt",
+      "posterior_pelvic_tilt": "Posterior Pelvic Tilt",
+      "scoliosis": "Scoliosis Alignment",
+      "flat_back": "Flat Back Posture",
+      "uneven_shoulders": "Uneven Shoulders",
+      "knock_knees": "Knock Knees",
+      "bow_legs": "Bow Legs",
+      "normal": "Normal Posture"
+    }
+  },
+  "aiCoach": {
+    "title": "AI Nutrition & Fitness Coach",
+    "subtitle": "Ask quick nutrition or workout questions",
+    "remaining": "remaining questions today",
+    "limitReached": "You've reached your daily AI question limit. Your questions will be available again tomorrow.",
+    "askPlaceholder": "Ask a nutrition or training question...",
+    "send": "Ask AI",
+    "asking": "Thinking..."
+  },
   "dashboard": {
     "backHome": "Back to home",
     "fallbackName": "Client",
@@ -254,6 +332,7 @@
     "clientPhotosCleared": "Client photos cleared.",
     "deleteReservation": "Delete reservation",
     "confirmDeleteReservation": "Delete this reservation permanently? This can't be undone.",
+    "aiLimitLabel": "Daily AI Limit",
     "status": {
       "pending": "Pending",
       "active": "Active",
