@@ -268,8 +268,39 @@ exports.askAiCoach = onCall({ secrets: [GEMINI_API_KEY] }, async (request) => {
     };
   }
 
+  // Fetch client's daily log and nutrition targets context
+  let contextInfo = '';
+  try {
+    const todayStrContext = new Date().toISOString().split('T')[0];
+    const logDocId = `${userId}_${todayStrContext}`;
+    const [logSnap, planSnap] = await Promise.all([
+      db.collection('dailyLogs').doc(logDocId).get(),
+      db.collection('nutritionPlans').doc(userId).get()
+    ]);
+
+    if (planSnap.exists) {
+      const planData = planSnap.data();
+      contextInfo += `Active Nutrition Targets: ${planData.body || 'Not specified'}\n`;
+    }
+
+    if (logSnap.exists) {
+      const logData = logSnap.data();
+      contextInfo += `Today's Food Log (${todayStrContext}): Water Intake: ${logData.waterIntakeLiters || 0}L (Goal: ${logData.waterGoalLiters || 3}L). `;
+      if (logData.totals) {
+        contextInfo += `Totals - Planned Cals: ${logData.totals.plannedCalories || 0}, Actual Cals: ${logData.totals.actualCalories || 0}, Planned Protein: ${logData.totals.plannedProtein || 0}g, Actual Protein: ${logData.totals.actualProtein || 0}g, Adherence: ${logData.totals.adherencePercentage || 0}%. `;
+      }
+      if (Array.isArray(logData.meals) && logData.meals.length > 0) {
+        contextInfo += `Logged Meals: ` + logData.meals.map((m) => `${m.mealName || 'Meal'} (Status: ${m.status || 'as_planned'}, Planned: "${m.planned || ''}", Actual: "${m.actual || ''}")`).join('; ') + '.\n';
+      }
+    }
+  } catch (err) {
+    console.warn('Could not fetch user nutrition context for AI coach:', err);
+  }
+
   // Call recommended Gemini model REST endpoint
-  const systemContext = "You are Coach Malek's AI Nutrition & Fitness Assistant for the 'Elevate with Malek' coaching platform. Provide encouraging, scientifically accurate, concise advice regarding nutrition, fitness, posture, and wellness. Keep responses focused and under 150 words.";
+  const systemContext = `You are Coach Malek's AI Nutrition & Fitness Assistant for the 'Elevate with Malek' coaching platform. Provide encouraging, scientifically accurate, concise advice regarding nutrition, fitness, posture, and wellness. Keep responses focused and under 150 words. If the client asks for food substitution advice, use their current daily food log and active nutrition targets below to give personalized recommendations.
+
+${contextInfo ? `[Client Current Context]\n${contextInfo}` : ''}`;
 
   try {
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`, {
