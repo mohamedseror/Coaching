@@ -23,6 +23,16 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /dailyLogs/{logId} {
+      allow read, create, update: if signedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /proposedPlans/{planId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
     match /packages/{packageId} {
       allow read: if true;
       allow write: if isAdmin();

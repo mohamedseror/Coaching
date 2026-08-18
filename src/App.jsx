@@ -1128,6 +1128,8 @@ function AuthSection({ onDashboard, setOpen, t }) {
 }
 
 function Dashboard({ language, onGo, t }) {
+  const [activeTab, setActiveTab] = useState('overview');
+  const [editingOnboarding, setEditingOnboarding] = useState(false);
   const { user, profile, hasActiveSubscription, isAdmin, resendVerification, refreshProfile } = useAuth();
   const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
   const videos = isAdmin ? allVideos : allVideos.filter((video) => !video.packageId || video.packageId === profile?.packageId);
@@ -1278,7 +1280,28 @@ function Dashboard({ language, onGo, t }) {
           <p className="eyebrow">{profile?.displayName || t('dashboard.fallbackName')}</p>
           <h1>{t('dashboard.title')}</h1>
           <p>{t('dashboard.subtitle')}</p>
-        </div>
+
+      <div className="dashboard-tabs-nav" role="tablist">
+        {[
+          ['overview', t('dashboard.tabs.overview', 'Overview')],
+          ['nutrition', t('dashboard.tabs.nutrition', 'Nutrition')],
+          ['daily', t('dashboard.tabs.dailyTracking', 'Daily Log')],
+          ['progress', t('dashboard.tabs.progress', 'Progress')],
+          ['gallery', t('dashboard.tabs.gallery', 'Before & After')],
+          ['training', t('dashboard.tabs.training', 'Training')],
+          ['profile', t('dashboard.tabs.profile', 'Profile')]
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={`dash-tab-btn ${activeTab === key ? 'active' : ''}`}
+            onClick={() => setActiveTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+</div>
         <span className={`subscription-pill ${hasActiveSubscription ? 'active' : ''}`}>
           {hasActiveSubscription
             ? profile?.packageId
@@ -1314,7 +1337,7 @@ function Dashboard({ language, onGo, t }) {
             {t('dashboard.pendingCta')}
           </button>
         </div>
-      ) : !profile?.onboardingCompleted ? (
+      ) : (!profile?.onboardingCompleted || editingOnboarding) ? (
         <OnboardingWizard
           profile={profile}
           t={t}
@@ -1322,58 +1345,123 @@ function Dashboard({ language, onGo, t }) {
             if (db && user) {
               await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
               await refreshProfile();
+              setEditingOnboarding(false);
             }
           }}
         />
       ) : (
       <div className="dashboard-grid">
-        <section className="tool-panel wide">
-          <div className="panel-title">
-            <Video size={20} />
-            <h2>{t('dashboard.videos')}</h2>
-          </div>
-          {!isAdmin && !hasActiveSubscription ? (
-            <div className="locked-state">
-              <Lock size={24} />
-              <p>{t('dashboard.locked')}</p>
-            </div>
-          ) : (
-            <div className="video-list">
-              {videos.map((video) => (
-                <VideoRow key={video.id} video={video} language={language} watermark={profile?.displayName || user?.email || ''} />
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="tool-panel">
-          <div className="panel-title">
-            <Utensils size={20} />
-            <h2>{t('dashboard.nutrition')}</h2>
-          </div>
-          <p className="nutrition-copy">{nutritionPlan || t('dashboard.planFallback')}</p>
-        </section>
-
-        <section className="tool-panel wide">
-          <AiNutritionCoach t={t} user={user} />
-        </section>
-
-        {myPhotos.length > 0 && (
-          <section className="tool-panel wide">
+        {(activeTab === 'overview' || activeTab === 'nutrition') && (
+          <section className="tool-panel">
             <div className="panel-title">
-              <ImageUp size={20} />
-              <h2>{t('dashboard.myProgress')}</h2>
+              <Utensils size={20} />
+              <h2>{t('dashboard.nutrition')}</h2>
             </div>
-            <p className="admin-hint">{t('dashboard.myProgressHint', 'Your before/after photos appear here after Malek uploads them from the admin dashboard.')}</p>
-            <div className="transformation-grid">
-              {myPhotos.map((item) => (
-                <TransformationCard item={item} key={item.id} t={t} />
-              ))}
-            </div>
+            <p className="nutrition-copy">{nutritionPlan || t('dashboard.planFallback')}</p>
           </section>
         )}
 
-        {normalizeProgressChart(myChart, t).metrics.length > 0 && (
+        {(activeTab === 'overview' || activeTab === 'nutrition') && (
+          <section className="tool-panel wide">
+            <AiNutritionCoach t={t} user={user} />
+          </section>
+        )}
+
+        {(activeTab === 'overview' || activeTab === 'daily') && (
+          <section className="tool-panel wide">
+            <DailyFoodLogger profile={profile} user={user} t={t} />
+          </section>
+        )}
+
+        {(activeTab === 'overview' || activeTab === 'daily') && (
+          <section className="tool-panel">
+            <div className="panel-title">
+              <BarChart3 size={20} />
+              <h2>{t('dashboard.progress')}</h2>
+            </div>
+            <form className="progress-form" onSubmit={saveProgress}>
+              <div className="checkin-metric-list">
+                {progress.metrics.map((metric) => {
+                  const preset = getMetricPreset(metric.type);
+                  return (
+                    <div className="checkin-metric-row" key={metric.id}>
+                      <label>
+                        {t('dashboard.measurementType', 'Measurement')}
+                        <select value={metric.type} onChange={(event) => updateProgressMetric(metric.id, { type: event.target.value })}>
+                          {metricPresets
+                            .filter((item) => item.id !== 'energy')
+                            .map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {t(item.labelKey)}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label>
+                        {t('dashboard.measurementValue', 'Value')}
+                        <div className="measurement-input-wrap">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            value={metric.value}
+                            onChange={(event) => updateProgressMetric(metric.id, { value: event.target.value })}
+                            placeholder={preset.unit}
+                          />
+                          <span>{preset.unit}</span>
+                        </div>
+                      </label>
+                      <button className="icon-button danger" type="button" onClick={() => removeProgressMetric(metric.id)} disabled={progress.metrics.length === 1} title={t('dashboard.removeMeasurement', 'Remove measurement')}>
+                        <X size={16} />
+                      </button>
+                    </div>
+                  );
+                })}
+                <button className="switch-button checkin-add-button" type="button" onClick={addProgressMetric}>
+                  <Plus size={16} />
+                  {t('dashboard.addMeasurement', 'Add another measurement')}
+                </button>
+              </div>
+              <label className="energy-control">
+                <span>
+                  {t('dashboard.energy')}
+                  <strong>{progress.energy}/10</strong>
+                </span>
+                <input type="range" min="1" max="10" value={progress.energy} onChange={(event) => setProgress({ ...progress, energy: event.target.value })} />
+              </label>
+              <label>
+                {t('dashboard.notes', 'Notes')}
+                <textarea
+                  value={progress.note}
+                  onChange={(event) => setProgress({ ...progress, note: event.target.value })}
+                  placeholder={t('dashboard.notesPlaceholder', "Anything Malek should know about today's check-in?")}
+                />
+              </label>
+              <button className="primary-action compact" type="submit" disabled={submittedToday}>
+                <Save size={18} />
+                {submittedToday ? t('dashboard.submittedToday', 'Submitted today') : t('dashboard.save')}
+              </button>
+              {submittedToday && <p className="field-hint">{t('dashboard.alreadySubmitted', "You already sent today's check-in. Come back tomorrow.")}</p>}
+              {status && <p className="form-status">{status}</p>}
+            </form>
+            {progressHistory.length > 0 && (
+              <div className="client-progress-list dashboard-history">
+                <p className="admin-hint">{t('dashboard.history')}</p>
+                {progressHistory.map((entry) => (
+                  <div className="progress-entry" key={entry.id}>
+                    <span className="progress-summary">{formatProgressSummary(entry, t, language)}</span>
+                    {(entry.note || entry.reflection) && <p className="progress-note">{entry.note || entry.reflection}</p>}
+                    <span>
+                      {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
+                    </span>
+                    {entry.reflection && <p>{entry.reflection}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {(activeTab === 'overview' || activeTab === 'progress') && normalizeProgressChart(myChart, t).metrics.length > 0 && (
           <section className="tool-panel wide">
             <div className="panel-title">
               <BarChart3 size={20} />
@@ -1383,91 +1471,89 @@ function Dashboard({ language, onGo, t }) {
           </section>
         )}
 
-        <section className="tool-panel">
-          <div className="panel-title">
-            <BarChart3 size={20} />
-            <h2>{t('dashboard.progress')}</h2>
-          </div>
-          <form className="progress-form" onSubmit={saveProgress}>
-            <div className="checkin-metric-list">
-              {progress.metrics.map((metric) => {
-                const preset = getMetricPreset(metric.type);
-                return (
-                  <div className="checkin-metric-row" key={metric.id}>
-                    <label>
-                      {t('dashboard.measurementType', 'Measurement')}
-                      <select value={metric.type} onChange={(event) => updateProgressMetric(metric.id, { type: event.target.value })}>
-                        {metricPresets
-                          .filter((item) => item.id !== 'energy')
-                          .map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {t(item.labelKey)}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                    <label>
-                      {t('dashboard.measurementValue', 'Value')}
-                      <div className="measurement-input-wrap">
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          value={metric.value}
-                          onChange={(event) => updateProgressMetric(metric.id, { value: event.target.value })}
-                          placeholder={preset.unit}
-                        />
-                        <span>{preset.unit}</span>
-                      </div>
-                    </label>
-                    <button className="icon-button danger" type="button" onClick={() => removeProgressMetric(metric.id)} disabled={progress.metrics.length === 1} title={t('dashboard.removeMeasurement', 'Remove measurement')}>
-                      <X size={16} />
-                    </button>
-                  </div>
-                );
-              })}
-              <button className="switch-button checkin-add-button" type="button" onClick={addProgressMetric}>
-                <Plus size={16} />
-                {t('dashboard.addMeasurement', 'Add another measurement')}
+        {(activeTab === 'overview' || activeTab === 'gallery') && (
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <ImageUp size={20} />
+              <h2>{t('dashboard.myProgress')}</h2>
+            </div>
+            <p className="admin-hint">{t('dashboard.myProgressHint', 'Your before/after photos appear here after Malek uploads them from the admin dashboard.')}</p>
+            {myPhotos.length > 0 ? (
+              <div className="transformation-grid">
+                {myPhotos.map((item) => (
+                  <TransformationCard item={item} key={item.id} t={t} />
+                ))}
+              </div>
+            ) : (
+              <p className="empty-state">{t('gallery.empty', 'Results will appear here soon.')}</p>
+            )}
+          </section>
+        )}
+
+        {(activeTab === 'overview' || activeTab === 'training') && (
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <Video size={20} />
+              <h2>{t('dashboard.videos')}</h2>
+            </div>
+            {!isAdmin && !hasActiveSubscription ? (
+              <div className="locked-state">
+                <Lock size={24} />
+                <p>{t('dashboard.locked')}</p>
+              </div>
+            ) : (
+              <div className="video-list">
+                {videos.map((video) => (
+                  <VideoRow key={video.id} video={video} language={language} watermark={profile?.displayName || user?.email || ''} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {(activeTab === 'overview' || activeTab === 'profile') && (
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <UserRound size={20} />
+              <h2>{t('onboarding.step1Title', 'Physical Profile & Goals')}</h2>
+            </div>
+            <div className="profile-summary-panel">
+              <div className="target-summary-cards">
+                <div className="target-summary-card">
+                  <span>{t('onboarding.tdeeLabel')}</span>
+                  <strong>{profile?.calculatedTdee || '—'} kcal/day</strong>
+                </div>
+                <div className="target-summary-card highlight">
+                  <span>{t('onboarding.calorieTargetLabel')}</span>
+                  <strong>{profile?.targetCaloriesMin || '—'} - {profile?.targetCaloriesMax || '—'} kcal/day</strong>
+                </div>
+                <div className="target-summary-card">
+                  <span>{t('onboarding.proteinTargetLabel')}</span>
+                  <strong>{profile?.targetProteinMin || '—'} - {profile?.targetProteinMax || '—'} g/day</strong>
+                </div>
+              </div>
+              <div className="posture-summary-box">
+                <strong>{t('onboarding.postureSummary')}</strong>
+                <div className="posture-chip-list">
+                  {Array.isArray(profile?.postureConditions) && profile.postureConditions.length > 0 ? (
+                    profile.postureConditions.map((cond) => (
+                      <span key={cond} className="posture-chip">{t(`onboarding.postures.${cond}`, cond)}</span>
+                    ))
+                  ) : (
+                    <p className="admin-hint">{t('onboarding.postureNone')}</p>
+                  )}
+                </div>
+              </div>
+              <button
+                className="primary-action compact"
+                type="button"
+                onClick={() => setEditingOnboarding(true)}
+              >
+                {t('onboarding.editProfile', 'Edit Profile & Onboarding Settings')}
               </button>
             </div>
-            <label className="energy-control">
-              <span>
-                {t('dashboard.energy')}
-                <strong>{progress.energy}/10</strong>
-              </span>
-              <input type="range" min="1" max="10" value={progress.energy} onChange={(event) => setProgress({ ...progress, energy: event.target.value })} />
-            </label>
-            <label>
-              {t('dashboard.notes', 'Notes')}
-              <textarea
-                value={progress.note}
-                onChange={(event) => setProgress({ ...progress, note: event.target.value })}
-                placeholder={t('dashboard.notesPlaceholder', "Anything Malek should know about today's check-in?")}
-              />
-            </label>
-            <button className="primary-action compact" type="submit" disabled={submittedToday}>
-              <Save size={18} />
-              {submittedToday ? t('dashboard.submittedToday', 'Submitted today') : t('dashboard.save')}
-            </button>
-            {submittedToday && <p className="field-hint">{t('dashboard.alreadySubmitted', "You already sent today's check-in. Come back tomorrow.")}</p>}
-            {status && <p className="form-status">{status}</p>}
-          </form>
-          {progressHistory.length > 0 && (
-            <div className="client-progress-list dashboard-history">
-              <p className="admin-hint">{t('dashboard.history')}</p>
-              {progressHistory.map((entry) => (
-                <div className="progress-entry" key={entry.id}>
-                  <span className="progress-summary">{formatProgressSummary(entry, t, language)}</span>
-                  {(entry.note || entry.reflection) && <p className="progress-note">{entry.note || entry.reflection}</p>}
-                  <span>
-                    {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
-                  </span>
-                  {entry.reflection && <p>{entry.reflection}</p>}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+          </section>
+        )}
       </div>
       )}
     </main>
@@ -2506,6 +2592,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
             <Utensils size={20} />
             <h2>{t('admin.nutrition')}</h2>
           </div>
+          <ProposedPlanManager clients={clients} t={t} />
           <form className="admin-form" onSubmit={saveNutritionPlan}>
             <select value={nutritionForm.clientId} onChange={(event) => loadClientPlan(event.target.value)}>
               <option value="">{t('admin.selectClient')}</option>
@@ -3088,6 +3175,188 @@ function AiNutritionCoach({ t, user }) {
           {loading ? t('aiCoach.asking') : t('aiCoach.send')}
         </button>
       </form>
+    </div>
+  );
+}
+
+
+function DailyFoodLogger({ profile, user, t }) {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const [logDate, setLogDate] = useState(todayStr);
+  const [water, setWater] = useState(2.0);
+  const [meals, setMeals] = useState([
+    { name: 'Breakfast', planned: '3 eggs + whole wheat toast', actual: '3 eggs + whole wheat toast', status: 'as_planned', cal: 400, protein: 24 },
+    { name: 'Lunch', planned: '200g chicken breast + rice + salad', actual: '200g chicken breast + rice + salad', status: 'as_planned', cal: 650, protein: 50 },
+    { name: 'Dinner', planned: 'Greek yogurt + berries + almonds', actual: 'Greek yogurt + berries + almonds', status: 'as_planned', cal: 350, protein: 25 }
+  ]);
+  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState('');
+
+  useEffect(() => {
+    if (!db || !user) return;
+    async function loadLog() {
+      const docRef = doc(db, 'dailyLogs', `${user.uid}_${logDate}`);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.waterIntakeLiters != null) setWater(data.waterIntakeLiters);
+        if (Array.isArray(data.meals) && data.meals.length) setMeals(data.meals);
+      }
+    }
+    loadLog();
+  }, [user, logDate]);
+
+  const updateMeal = (idx, field, val) => {
+    setMeals((prev) => prev.map((m, i) => (i === idx ? { ...m, [field]: val } : m)));
+  };
+
+  const totalActualCal = meals.reduce((acc, m) => acc + (Number(m.cal) || 0), 0);
+  const totalActualProtein = meals.reduce((acc, m) => acc + (Number(m.protein) || 0), 0);
+  const targetCal = profile?.targetCaloriesMax || 2100;
+  const targetProtein = profile?.targetProteinMax || 160;
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (!db || !user) return;
+    setSaving(true);
+    setSaveStatus('');
+    try {
+      const logRef = doc(db, 'dailyLogs', `${user.uid}_${logDate}`);
+      await setDoc(
+        logRef,
+        {
+          userId: user.uid,
+          date: logDate,
+          waterIntakeLiters: Number(water),
+          waterGoalLiters: 3.0,
+          meals,
+          totals: {
+            actualCalories: totalActualCal,
+            targetCalories: targetCal,
+            actualProtein: totalActualProtein,
+            targetProtein: targetProtein
+          },
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+      setSaveStatus(t('dashboard.saved'));
+    } catch (err) {
+      setSaveStatus(err.message || 'Save error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="daily-food-logger-panel">
+      <div className="panel-title">
+        <Utensils size={20} />
+        <div>
+          <h2>{t('dashboard.dailyLogTitle', 'Daily Nutrition & Food Tracking')}</h2>
+          <input type="date" value={logDate} onChange={(e) => setLogDate(e.target.value)} className="date-picker-input" />
+        </div>
+      </div>
+
+      <form onSubmit={handleSave} className="daily-log-form">
+        <div className="water-tracker-card">
+          <span>💧 {t('dashboard.waterTarget', 'Water Intake')} ({water} / 3.0 L)</span>
+          <input type="range" min="0" max="5" step="0.25" value={water} onChange={(e) => setWater(e.target.value)} />
+        </div>
+
+        <div className="meal-log-list">
+          {meals.map((meal, idx) => (
+            <div key={idx} className="meal-log-card">
+              <div className="meal-log-head">
+                <strong>{meal.name}</strong>
+                <select value={meal.status} onChange={(e) => updateMeal(idx, 'status', e.target.value)}>
+                  <option value="as_planned">{t('dashboard.mealAsPlanned', 'Ate as planned')}</option>
+                  <option value="substituted">{t('dashboard.mealSubstituted', 'Ate a different food')}</option>
+                  <option value="partial">{t('dashboard.mealPartial', 'Ate part of meal')}</option>
+                  <option value="skipped">{t('dashboard.mealSkipped', 'Skipped meal')}</option>
+                </select>
+              </div>
+              <p className="planned-meal-hint">📋 {t('dashboard.planned', 'Planned')}: {meal.planned}</p>
+              {meal.status !== 'as_planned' && (
+                <label>
+                  {t('dashboard.actualFood', 'Actual food eaten')}
+                  <input type="text" value={meal.actual} onChange={(e) => updateMeal(idx, 'actual', e.target.value)} />
+                </label>
+              )}
+              <div className="meal-macro-inputs">
+                <label>
+                  kcal
+                  <input type="number" value={meal.cal} onChange={(e) => updateMeal(idx, 'cal', e.target.value)} />
+                </label>
+                <label>
+                  protein (g)
+                  <input type="number" value={meal.protein} onChange={(e) => updateMeal(idx, 'protein', e.target.value)} />
+                </label>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="end-of-day-summary">
+          <h3>{t('dashboard.endOfDaySummary', 'End-of-Day Summary')}</h3>
+          <div className="summary-stat-row">
+            <div>
+              <span>{t('dashboard.calories', 'Calories')}</span>
+              <strong>{totalActualCal} / {targetCal} kcal</strong>
+            </div>
+            <div>
+              <span>{t('dashboard.protein', 'Protein')}</span>
+              <strong>{totalActualProtein} / {targetProtein} g</strong>
+            </div>
+          </div>
+        </div>
+
+        <button className="primary-action compact" type="submit" disabled={saving}>
+          <Save size={18} />
+          {saving ? t('admin.uploading') : t('dashboard.save')}
+        </button>
+        {saveStatus && <p className="form-status">{saveStatus}</p>}
+      </form>
+    </div>
+  );
+}
+
+
+function ProposedPlanManager({ clients, t }) {
+  const [clientId, setClientId] = useState('');
+  const [body, setBody] = useState('');
+  const [status, setStatus] = useState('');
+
+  const handleApprove = async () => {
+    if (!clientId || !db) return;
+    setStatus('');
+    await setDoc(doc(db, 'nutritionPlans', clientId), { body, updatedAt: serverTimestamp() }, { merge: true });
+    await setDoc(doc(db, 'proposedPlans', clientId), { body, status: 'approved', updatedAt: serverTimestamp() }, { merge: true });
+    setStatus(t('admin.planApproved', 'Plan approved and made active for client!'));
+  };
+
+  return (
+    <div className="proposed-plan-editor">
+      <label>
+        {t('admin.selectClient')}
+        <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
+          <option value="">{t('admin.selectClient')}</option>
+          {clients.map((c) => (
+            <option key={c.id} value={c.id}>{c.displayName || c.email}</option>
+          ))}
+        </select>
+      </label>
+      <textarea
+        rows={6}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        placeholder={t('admin.nutritionPlaceholder')}
+        disabled={!clientId}
+      />
+      <button className="primary-action compact" type="button" onClick={handleApprove} disabled={!clientId || !body.trim()}>
+        <Check size={18} /> {t('admin.approvePlan', 'Approve & Activate Plan')}
+      </button>
+      {status && <p className="form-status">{status}</p>}
     </div>
   );
 }

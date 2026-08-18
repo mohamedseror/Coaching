@@ -269,7 +269,10 @@ exports.askAiCoach = onCall({ secrets: [GEMINI_API_KEY] }, async (request) => {
   }
 
   // Call recommended Gemini model REST endpoint
-  const systemContext = "You are Coach Malek's AI Nutrition & Fitness Assistant for the 'Elevate with Malek' coaching platform. Provide encouraging, scientifically accurate, concise advice regarding nutrition, fitness, posture, and wellness. Keep responses focused and under 150 words.";
+  const dailyLog = request.data?.dailyLog || null;
+  const foodLogContext = dailyLog ? `\nCurrent Daily Food Log (${dailyLog.date}):\nTotal Calories: ${dailyLog.totals?.actualCalories || 0} / ${dailyLog.totals?.targetCalories || 'N/A'}\nTotal Protein: ${dailyLog.totals?.actualProtein || 0} / ${dailyLog.totals?.targetProtein || 'N/A'}\n` : '';
+
+  const systemContext = `You are Coach Malek's AI Nutrition & Fitness Assistant for the 'Elevate with Malek' coaching platform. Provide encouraging, scientifically accurate, concise advice regarding nutrition, fitness, posture, and food substitutions.${foodLogContext}\nKeep responses focused and under 150 words.`;
 
   try {
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`, {
