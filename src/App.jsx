@@ -166,6 +166,68 @@ const normalizeProgressChart = (chart, t = (path, fallback) => fallback || path)
   };
 };
 
+const buildAutoProgressChart = (progressHistory = [], myChart = null, profile = null, t = (path, fallback) => fallback || path) => {
+  const baseChart = normalizeProgressChart(myChart, t);
+  const existingMetrics = [...baseChart.metrics];
+
+  const sortedHistory = [...progressHistory].sort(
+    (a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0)
+  );
+
+  const weightPoints = sortedHistory
+    .map((entry) => {
+      const weightVal = Number.parseFloat(entry.weight || entry.metrics?.find((m) => m.type === 'weight')?.value);
+      if (!Number.isFinite(weightVal)) return null;
+      const dateStr = entry.createdAt?.seconds
+        ? new Date(entry.createdAt.seconds * 1000).toISOString().split('T')[0]
+        : '';
+      return { date: dateStr, value: weightVal, note: entry.note || '' };
+    })
+    .filter(Boolean);
+
+  if (weightPoints.length > 0 && !existingMetrics.some((m) => m.type === 'weight')) {
+    existingMetrics.unshift({
+      id: 'auto-weight',
+      type: 'weight',
+      label: t('admin.metricWeight', 'Weight'),
+      unit: 'kg',
+      color: '#123c3a',
+      direction: 'down',
+      goal: profile?.targetWeight ? Number(profile.targetWeight) : '',
+      points: weightPoints
+    });
+  }
+
+  const waistPoints = sortedHistory
+    .map((entry) => {
+      const waistVal = Number.parseFloat(entry.waist || entry.metrics?.find((m) => m.type === 'waist')?.value);
+      if (!Number.isFinite(waistVal)) return null;
+      const dateStr = entry.createdAt?.seconds
+        ? new Date(entry.createdAt.seconds * 1000).toISOString().split('T')[0]
+        : '';
+      return { date: dateStr, value: waistVal, note: entry.note || '' };
+    })
+    .filter(Boolean);
+
+  if (waistPoints.length > 0 && !existingMetrics.some((m) => m.type === 'waist')) {
+    existingMetrics.push({
+      id: 'auto-waist',
+      type: 'waist',
+      label: t('admin.metricWaist', 'Waist'),
+      unit: 'cm',
+      color: '#4b314d',
+      direction: 'down',
+      goal: '',
+      points: waistPoints
+    });
+  }
+
+  return {
+    title: baseChart.title || t('admin.chartDefaultTitle', 'Progress dashboard'),
+    metrics: existingMetrics
+  };
+};
+
 const formatChartValue = (value, language = 'en') =>
   new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
     maximumFractionDigits: 1
@@ -1255,15 +1317,25 @@ function Dashboard({ language, onGo, t }) {
     if (!db || !user) return;
     const docId = `${user.uid}_${todayStr}`;
 
-    // Recalculate totals
-    let pCals = 0, aCals = 0, pProt = 0, aProt = 0;
-    (dailyLog.meals || []).forEach((m) => {
+    // Recalculate totals deterministically
+    let pCals = 0, aCals = 0, pProt = 0, aProt = 0, pCarbs = 0, aCarbs = 0, pFat = 0, aFat = 0;
+    let adheredMeals = 0;
+    const meals = dailyLog.meals || [];
+
+    meals.forEach((m) => {
       pCals += Number(m.plannedCalories || 0);
       aCals += Number(m.actualCalories || 0);
       pProt += Number(m.plannedProtein || 0);
       aProt += Number(m.actualProtein || 0);
+      pCarbs += Number(m.plannedCarbs || 0);
+      aCarbs += Number(m.actualCarbs || 0);
+      pFat += Number(m.plannedFat || 0);
+      aFat += Number(m.actualFat || 0);
+      if (m.status === 'as_planned') adheredMeals += 1;
     });
-    const adherence = pCals > 0 ? Math.min(100, Math.round((aCals / pCals) * 100)) : 100;
+
+    const mealAdherencePct = meals.length > 0 ? Math.round((adheredMeals / meals.length) * 100) : 100;
+    const macroAdherence = pCals > 0 ? Math.min(100, Math.round((aCals / pCals) * 100)) : 100;
 
     const logData = {
       ...dailyLog,
@@ -1274,7 +1346,12 @@ function Dashboard({ language, onGo, t }) {
         actualCalories: aCals,
         plannedProtein: pProt,
         actualProtein: aProt,
-        adherencePercentage: adherence
+        plannedCarbs: pCarbs,
+        actualCarbs: aCarbs,
+        plannedFat: pFat,
+        actualFat: aFat,
+        mealAdherencePercentage: mealAdherencePct,
+        adherencePercentage: macroAdherence
       },
       updatedAt: serverTimestamp()
     };
@@ -1456,21 +1533,22 @@ function Dashboard({ language, onGo, t }) {
       <div className="tabbed-dashboard-container">
         <nav className="dashboard-tabs-bar" aria-label="Dashboard Tabs">
           {[
-            ['overview', t('dashboard.tabs.overview', 'Overview')],
-            ['nutrition', t('dashboard.tabs.nutrition', 'Nutrition')],
-            ['dailyTracking', t('dashboard.tabs.dailyTracking', 'Daily Tracking')],
-            ['progress', t('dashboard.tabs.progress', 'Progress')],
-            ['gallery', t('dashboard.tabs.gallery', 'Before & After')],
-            ['training', t('dashboard.tabs.training', 'Training & Videos')],
-            ['profile', t('dashboard.tabs.profile', 'Profile & Assessment')]
-          ].map(([key, label]) => (
+            ['overview', t('dashboard.tabs.overview', 'Overview'), <LayoutDashboard key="ov" size={16} />],
+            ['nutrition', t('dashboard.tabs.nutrition', 'Nutrition'), <Utensils key="nu" size={16} />],
+            ['dailyTracking', t('dashboard.tabs.dailyTracking', 'Daily Tracking'), <BarChart3 key="dt" size={16} />],
+            ['progress', t('dashboard.tabs.progress', 'Progress'), <Flame key="pr" size={16} />],
+            ['gallery', t('dashboard.tabs.gallery', 'Before & After'), <ImageUp key="ba" size={16} />],
+            ['training', t('dashboard.tabs.training', 'Training & Videos'), <Dumbbell key="tr" size={16} />],
+            ['profile', t('dashboard.tabs.profile', 'Profile & Assessment'), <UserRound key="pf" size={16} />]
+          ].map(([key, label, icon]) => (
             <button
               key={key}
               type="button"
               className={`tab-btn ${activeTab === key ? 'active' : ''}`}
               onClick={() => setActiveTab(key)}
             >
-              {label}
+              {icon}
+              <span>{label}</span>
             </button>
           ))}
         </nav>
@@ -1493,7 +1571,7 @@ function Dashboard({ language, onGo, t }) {
                     <strong>{profile?.targetProteinMin || 140} - {profile?.targetProteinMax || 160} g</strong>
                   </div>
                   <div className="target-summary-card">
-                    <span>Today's Adherence</span>
+                    <span>{"Today's Adherence"}</span>
                     <strong>{dailyLog.totals?.adherencePercentage || 100}%</strong>
                   </div>
                 </div>
@@ -1521,6 +1599,63 @@ function Dashboard({ language, onGo, t }) {
 
           {activeTab === 'nutrition' && (
             <div className="dashboard-grid">
+              {/* END OF DAY SUMMARY PANEL */}
+              <section className="tool-panel wide summary-panel">
+                <div className="panel-title">
+                  <Flame size={20} />
+                  <div>
+                    <h2>{t('dashboard.endOfDaySummary', 'End-of-Day Nutrition Summary')}</h2>
+                    <p className="admin-hint">{t('dashboard.supposedVsActual', 'Planned Targets vs Actual Consumption')}</p>
+                  </div>
+                </div>
+
+                <div className="macro-summary-grid">
+                  <div className="macro-card">
+                    <span>{t('dashboard.calories', 'Calories')}</span>
+                    <strong>{dailyLog.totals?.actualCalories || 0} <small>/ {dailyLog.totals?.plannedCalories || 0} kcal</small></strong>
+                    <div className="macro-diff-pill">
+                      {t('dashboard.difference', 'Difference')}: {(dailyLog.totals?.actualCalories || 0) - (dailyLog.totals?.plannedCalories || 0)} kcal
+                    </div>
+                  </div>
+
+                  <div className="macro-card">
+                    <span>{t('dashboard.protein', 'Protein')}</span>
+                    <strong>{dailyLog.totals?.actualProtein || 0}g <small>/ {dailyLog.totals?.plannedProtein || 0}g</small></strong>
+                    <div className="macro-diff-pill">
+                      {t('dashboard.difference', 'Difference')}: {(dailyLog.totals?.actualProtein || 0) - (dailyLog.totals?.plannedProtein || 0)}g
+                    </div>
+                  </div>
+
+                  <div className="macro-card">
+                    <span>{t('dashboard.carbs', 'Carbohydrates')}</span>
+                    <strong>{dailyLog.totals?.actualCarbs || 0}g <small>/ {dailyLog.totals?.plannedCarbs || 0}g</small></strong>
+                    <div className="macro-diff-pill">
+                      {t('dashboard.difference', 'Difference')}: {(dailyLog.totals?.actualCarbs || 0) - (dailyLog.totals?.plannedCarbs || 0)}g
+                    </div>
+                  </div>
+
+                  <div className="macro-card">
+                    <span>{t('dashboard.fat', 'Fat')}</span>
+                    <strong>{dailyLog.totals?.actualFat || 0}g <small>/ {dailyLog.totals?.plannedFat || 0}g</small></strong>
+                    <div className="macro-diff-pill">
+                      {t('dashboard.difference', 'Difference')}: {(dailyLog.totals?.actualFat || 0) - (dailyLog.totals?.plannedFat || 0)}g
+                    </div>
+                  </div>
+                </div>
+
+                <div className="adherence-bar-wrap">
+                  <div className="adherence-item">
+                    <span>{t('dashboard.overallAdherence', 'Overall Daily Adherence')}</span>
+                    <strong>{dailyLog.totals?.adherencePercentage || 100}%</strong>
+                  </div>
+                  <div className="adherence-item">
+                    <span>{t('dashboard.mealAdherence', 'Meal Adherence')}</span>
+                    <strong>{dailyLog.totals?.mealAdherencePercentage || 100}%</strong>
+                  </div>
+                </div>
+              </section>
+
+              {/* DAILY FOOD LOGGING FORM */}
               <section className="tool-panel wide">
                 <div className="panel-title">
                   <Utensils size={20} />
@@ -1561,14 +1696,14 @@ function Dashboard({ language, onGo, t }) {
                             className="meal-name-input"
                           />
                           <select
-                            value={meal.status}
+                            value={meal.status || 'as_planned'}
                             onChange={(e) => updateMeal(idx, { status: e.target.value })}
                             className="meal-status-select"
                           >
-                            <option value="as_planned">{t('dashboard.statusOptions.as_planned', 'As Planned')}</option>
-                            <option value="substituted">{t('dashboard.statusOptions.substituted', 'Substituted')}</option>
-                            <option value="partial">{t('dashboard.statusOptions.partial', 'Partial')}</option>
-                            <option value="skipped">{t('dashboard.statusOptions.skipped', 'Skipped')}</option>
+                            <option value="as_planned">{t('dashboard.statusOptions.as_planned', 'Ate as planned')}</option>
+                            <option value="substituted">{t('dashboard.statusOptions.substituted', 'Ate a different food')}</option>
+                            <option value="partial">{t('dashboard.statusOptions.partial', 'Ate only part')}</option>
+                            <option value="skipped">{t('dashboard.statusOptions.skipped', 'Did not eat')}</option>
                           </select>
                           <button
                             type="button"
@@ -1578,12 +1713,13 @@ function Dashboard({ language, onGo, t }) {
                             <X size={16} />
                           </button>
                         </div>
+
                         <div className="meal-inputs-grid">
                           <label>
                             {t('dashboard.plannedFood', 'Planned Food')}
                             <input
                               type="text"
-                              value={meal.planned}
+                              value={meal.planned || ''}
                               onChange={(e) => updateMeal(idx, { planned: e.target.value })}
                             />
                           </label>
@@ -1591,41 +1727,66 @@ function Dashboard({ language, onGo, t }) {
                             {t('dashboard.actualFood', 'Actual Food')}
                             <input
                               type="text"
-                              value={meal.actual}
+                              value={meal.actual || ''}
                               onChange={(e) => updateMeal(idx, { actual: e.target.value })}
+                              placeholder={meal.status === 'as_planned' ? meal.planned : 'What did you actually eat?'}
                             />
                           </label>
                           <label>
-                            Planned Cal / Protein
+                            {t('dashboard.planned', 'Planned')} (Cal / Prot / Carbs / Fat)
                             <div className="macro-inputs-pair">
                               <input
                                 type="number"
                                 placeholder="kcal"
-                                value={meal.plannedCalories}
+                                value={meal.plannedCalories || ''}
                                 onChange={(e) => updateMeal(idx, { plannedCalories: Number(e.target.value) })}
                               />
                               <input
                                 type="number"
-                                placeholder="g protein"
-                                value={meal.plannedProtein}
+                                placeholder="p(g)"
+                                value={meal.plannedProtein || ''}
                                 onChange={(e) => updateMeal(idx, { plannedProtein: Number(e.target.value) })}
+                              />
+                              <input
+                                type="number"
+                                placeholder="c(g)"
+                                value={meal.plannedCarbs || ''}
+                                onChange={(e) => updateMeal(idx, { plannedCarbs: Number(e.target.value) })}
+                              />
+                              <input
+                                type="number"
+                                placeholder="f(g)"
+                                value={meal.plannedFat || ''}
+                                onChange={(e) => updateMeal(idx, { plannedFat: Number(e.target.value) })}
                               />
                             </div>
                           </label>
                           <label>
-                            Actual Cal / Protein
+                            {t('dashboard.actual', 'Actual')} (Cal / Prot / Carbs / Fat)
                             <div className="macro-inputs-pair">
                               <input
                                 type="number"
                                 placeholder="kcal"
-                                value={meal.actualCalories}
+                                value={meal.actualCalories || ''}
                                 onChange={(e) => updateMeal(idx, { actualCalories: Number(e.target.value) })}
                               />
                               <input
                                 type="number"
-                                placeholder="g protein"
-                                value={meal.actualProtein}
+                                placeholder="p(g)"
+                                value={meal.actualProtein || ''}
                                 onChange={(e) => updateMeal(idx, { actualProtein: Number(e.target.value) })}
+                              />
+                              <input
+                                type="number"
+                                placeholder="c(g)"
+                                value={meal.actualCarbs || ''}
+                                onChange={(e) => updateMeal(idx, { actualCarbs: Number(e.target.value) })}
+                              />
+                              <input
+                                type="number"
+                                placeholder="f(g)"
+                                value={meal.actualFat || ''}
+                                onChange={(e) => updateMeal(idx, { actualFat: Number(e.target.value) })}
                               />
                             </div>
                           </label>
@@ -1637,15 +1798,7 @@ function Dashboard({ language, onGo, t }) {
                     </button>
                   </div>
 
-                  <div className="daily-totals-summary">
-                    <strong>{t('dashboard.totals', 'Daily Totals')}</strong>
-                    <p>
-                      Calories: {dailyLog.totals?.actualCalories || 0} / {dailyLog.totals?.plannedCalories || 0} kcal | Protein: {dailyLog.totals?.actualProtein || 0} / {dailyLog.totals?.plannedProtein || 0}g
-                    </p>
-                    <p>Adherence: {dailyLog.totals?.adherencePercentage || 100}%</p>
-                  </div>
-
-                  <button type="submit" className="primary-action compact">
+                  <button type="submit" className="primary-action compact" style={{ marginTop: '1rem' }}>
                     <Save size={18} /> {t('dashboard.saveDailyLog', 'Save Daily Food Log')}
                   </button>
                   {dailyLogStatus && <p className="form-status">{dailyLogStatus}</p>}
@@ -1795,27 +1948,142 @@ function Dashboard({ language, onGo, t }) {
 
           {activeTab === 'progress' && (
             <div className="dashboard-grid">
-              {normalizeProgressChart(myChart, t).metrics.length > 0 ? (
-                <section className="tool-panel wide">
-                  <div className="panel-title">
-                    <BarChart3 size={20} />
-                    <h2>{t('dashboard.myChart')}</h2>
-                  </div>
-                  <ProgressChart chart={myChart} language={language} t={t} />
-                </section>
-              ) : (
-                <p className="nutrition-copy">{t('dashboard.noChartData')}</p>
-              )}
+              {/* GOAL TIMELINE PROJECTION CARD */}
+              {(() => {
+                const currentW = Number(profile?.weight || 0);
+                const targetW = Number(profile?.targetWeight || 0);
+                if (currentW && targetW) {
+                  const diff = Math.abs(currentW - targetW);
+                  const estWeeks = Math.ceil(diff / 0.5);
+                  return (
+                    <section className="tool-panel wide highlight-projection-panel">
+                      <div className="panel-title">
+                        <Flame size={20} />
+                        <div>
+                          <h2>{t('dashboard.estimatedTimeToTarget', 'Estimated Time to Target')}</h2>
+                          <p className="admin-hint">{t('dashboard.ratePerWeek', 'Average progress rate')}: ~0.5 kg / {t('dashboard.weeks', 'week')}</p>
+                        </div>
+                      </div>
+                      <div className="goal-timeline-grid">
+                        <div className="timeline-stat-box">
+                          <span>{t('onboarding.weight', 'Current Weight')}</span>
+                          <strong>{currentW} kg</strong>
+                        </div>
+                        <div className="timeline-stat-box highlight">
+                          <span>{t('onboarding.targetWeight', 'Target Weight')}</span>
+                          <strong>{targetW} kg</strong>
+                        </div>
+                        <div className="timeline-stat-box">
+                          <span>{t('dashboard.estimatedTimeToTarget', 'Estimated Time')}</span>
+                          <strong>~{estWeeks} {t('dashboard.weeks', 'weeks')}</strong>
+                        </div>
+                      </div>
+                    </section>
+                  );
+                }
+                return null;
+              })()}
+
+              {/* AUTOMATIC PROGRESS CHARTS */}
+              {(() => {
+                const autoChart = buildAutoProgressChart(progressHistory, myChart, profile, t);
+                return autoChart.metrics.length > 0 ? (
+                  <section className="tool-panel wide">
+                    <div className="panel-title">
+                      <BarChart3 size={20} />
+                      <h2>{t('dashboard.myChart')}</h2>
+                    </div>
+                    <ProgressChart chart={autoChart} language={language} t={t} />
+                  </section>
+                ) : (
+                  <p className="nutrition-copy">{t('dashboard.noChartData')}</p>
+                );
+              })()}
             </div>
           )}
 
           {activeTab === 'gallery' && (
             <div className="dashboard-grid">
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <ImageUp size={20} />
+                  <div>
+                    <h2>{t('dashboard.myProgress', 'Before & After Progress Photos')}</h2>
+                    <p className="admin-hint">{t('dashboard.myProgressHint', 'Upload and track your progress photos over time.')}</p>
+                  </div>
+                </div>
+
+                {/* CLIENT UPLOAD FORM */}
+                <form
+                  className="client-photo-upload-box"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const formEl = e.target;
+                    const dateVal = formEl.elements.photoDate?.value || todayStr;
+                    const captionVal = formEl.elements.photoCaption?.value || '';
+                    const beforeFile = formEl.elements.photoBefore?.files?.[0];
+                    const afterFile = formEl.elements.photoAfter?.files?.[0];
+
+                    if (!beforeFile && !afterFile) {
+                      setStatus('Please select at least one photo.');
+                      return;
+                    }
+                    setStatus('Uploading progress photos...');
+                    try {
+                      let beforePath = '';
+                      let afterPath = '';
+                      if (beforeFile) beforePath = await uploadToCloudinary(beforeFile, 'image', `clients/${user.uid}`);
+                      if (afterFile) afterPath = await uploadToCloudinary(afterFile, 'image', `clients/${user.uid}`);
+
+                      const updates = {
+                        userId: user.uid,
+                        caption: captionVal || `Progress Photo (${dateVal})`,
+                        date: dateVal,
+                        updatedAt: serverTimestamp()
+                      };
+                      if (beforePath) updates.beforePath = beforePath;
+                      if (afterPath) updates.afterPath = afterPath;
+
+                      if (db && user) {
+                        await setDoc(doc(db, 'clientTransformations', user.uid), updates, { merge: true });
+                      }
+                      setStatus(t('dashboard.saved', 'Progress saved'));
+                      formEl.reset();
+                    } catch (err) {
+                      setStatus(err.message || t('auth.errors.generic'));
+                    }
+                  }}
+                >
+                  <div className="photo-inputs-grid">
+                    <label>
+                      {t('dashboard.photoDate', 'Photo Date')}
+                      <input type="date" name="photoDate" defaultValue={todayStr} required />
+                    </label>
+                    <label>
+                      {t('dashboard.initialPhoto', 'Initial / Before Photo')}
+                      <input type="file" name="photoBefore" accept="image/*" />
+                    </label>
+                    <label>
+                      {t('dashboard.currentPhoto', 'Current / After Photo')}
+                      <input type="file" name="photoAfter" accept="image/*" />
+                    </label>
+                    <label className="wide">
+                      {t('admin.caption', 'Caption / Note')}
+                      <input type="text" name="photoCaption" placeholder="E.g., Week 4 check-in comparison" />
+                    </label>
+                  </div>
+                  <button type="submit" className="primary-action compact">
+                    <Upload size={18} /> {t('dashboard.uploadProgressPhoto', 'Upload Progress Photo')}
+                  </button>
+                  {status && <p className="form-status">{status}</p>}
+                </form>
+              </section>
+
               {myPhotos.length > 0 ? (
                 <section className="tool-panel wide">
                   <div className="panel-title">
                     <ImageUp size={20} />
-                    <h2>{t('dashboard.myProgress')}</h2>
+                    <h2>{t('dashboard.historicalPhotos', 'Historical Progress Photos')}</h2>
                   </div>
                   <div className="transformation-grid">
                     {myPhotos.map((item) => (
@@ -2387,6 +2655,21 @@ function AdminPanel({ language, onGo, overrides, t }) {
       });
 
       setAdminProposedPlans((prev) => prev.map((p) => p.id === plan.id ? { ...p, status: 'approved' } : p));
+      setProposedPlanStatus(t('admin.saved', 'Progress saved'));
+    } catch (err) {
+      setProposedPlanStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    }
+  }
+
+  async function rejectProposedPlan(plan) {
+    if (!db || !plan.id) return;
+    setProposedPlanStatus('');
+    try {
+      await updateDoc(doc(db, 'proposedPlans', plan.id), {
+        status: 'rejected',
+        updatedAt: serverTimestamp()
+      });
+      setAdminProposedPlans((prev) => prev.map((p) => p.id === plan.id ? { ...p, status: 'rejected' } : p));
       setProposedPlanStatus(t('admin.saved', 'Progress saved'));
     } catch (err) {
       setProposedPlanStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
@@ -2989,6 +3272,14 @@ function AdminPanel({ language, onGo, overrides, t }) {
                       >
                         <Check size={18} /> {t('admin.approvePlan', 'Approve & Activate Plan')}
                       </button>
+                      <button
+                        type="button"
+                        className="icon-button danger"
+                        onClick={() => rejectProposedPlan(plan)}
+                        title={t('admin.reject', 'Reject Plan')}
+                      >
+                        <X size={18} />
+                      </button>
                     </div>
                   </div>
                 );
@@ -3509,6 +3800,11 @@ function AiNutritionCoach({ t, user }) {
   const [loading, setLoading] = useState(false);
   const [remaining, setRemaining] = useState(10);
   const [errorMsg, setErrorMsg] = useState('');
+  const chatEndRef = useRef(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
 
   useEffect(() => {
     if (!db || !user) return undefined;
@@ -3564,15 +3860,32 @@ function AiNutritionCoach({ t, user }) {
           </span>
         </div>
       </div>
+
       <div className="ai-chat-history">
-        {messages.map((msg, idx) => (
-          <div key={idx} className={`ai-chat-bubble ${msg.role}`}>
-            <strong>{msg.role === 'user' ? 'You' : 'Coach AI'}:</strong>
-            <p>{msg.text}</p>
+        {messages.length === 0 ? (
+          <div className="ai-chat-placeholder">
+            <p>💡 {t('aiCoach.subtitle', 'Ask quick nutrition or workout questions')}</p>
+            <small>{"E.g., \"I didn't have chicken today. What should I substitute?\" or \"How can I improve my water intake?\""}</small>
           </div>
-        ))}
+        ) : (
+          messages.map((msg, idx) => (
+            <div key={idx} className={`ai-chat-bubble ${msg.role}`}>
+              <strong>{msg.role === 'user' ? 'You' : 'Coach AI'}:</strong>
+              <p style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{msg.text}</p>
+            </div>
+          ))
+        )}
+        {loading && (
+          <div className="ai-chat-bubble ai thinking">
+            <strong>Coach AI:</strong>
+            <p>{t('aiCoach.asking', 'Thinking...')}</p>
+          </div>
+        )}
+        <div ref={chatEndRef} />
       </div>
+
       {errorMsg && <p className="form-error">{errorMsg}</p>}
+
       <form onSubmit={handleAsk} className="ai-chat-form">
         <input
           type="text"
