@@ -206,7 +206,7 @@ exports.askAiCoach = onCall({ secrets: [GEMINI_API_KEY] }, async (request) => {
     throw new HttpsError('invalid-argument', 'Prompt exceeds the maximum allowed length of 500 characters.');
   }
 
-  const apiKey = process.env.VITE_GEMINI_API_KEY || (GEMINI_API_KEY.value ? GEMINI_API_KEY.value() : '');
+  const apiKey = (typeof GEMINI_API_KEY.value === 'function' ? GEMINI_API_KEY.value() : '') || process.env.GEMINI_API_KEY || '';
   if (!apiKey) {
     throw new HttpsError('failed-precondition', 'AI Service is not currently configured.');
   }

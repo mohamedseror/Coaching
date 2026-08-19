@@ -1,15 +1,23 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
+  Activity,
+  Apple,
   ArrowLeft,
   ArrowRight,
   BarChart3,
+  Bot,
+  Calendar,
   Check,
   ChevronRight,
   CircleDollarSign,
+  Droplets,
   Dumbbell,
   Flame,
   Globe2,
+  HelpCircle,
+  Image as ImageIcon,
   ImageUp,
+  Info,
   LayoutDashboard,
   Lock,
   LogIn,
@@ -18,9 +26,13 @@ import {
   Moon,
   Play,
   Plus,
+  RotateCcw,
   Save,
+  Send,
   Shield,
+  Sparkles,
   Sun,
+  Target,
   Trash2,
   Upload,
   UserRound,
@@ -32,6 +44,7 @@ import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
 import {
   addDoc,
+  askAiCoach,
   collection,
   db,
   deleteDoc,
@@ -301,6 +314,8 @@ const calculateBmrTdee = (gender, age, ht, w, act) => {
   const tdee = Math.round(bmr * numAct);
   return { bmr, tdee };
 };
+
+
 
 function App() {
   const { t, language, dir, setLanguage } = useLanguage();
@@ -1115,11 +1130,258 @@ function Dashboard({ language, onGo, t }) {
   const { user, profile, hasActiveSubscription, isAdmin, resendVerification, refreshProfile } = useAuth();
   const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
   const videos = isAdmin ? allVideos : allVideos.filter((video) => !video.packageId || video.packageId === profile?.packageId);
-  const [activeTab, setActiveTab] = useState('training');
+  const [activeTab, setActiveTab] = useState('overview');
   const [resendStatus, setResendStatus] = useState('');
+
+  // Daily Tracking State
+  const todayStr = new Date().toISOString().split('T')[0];
+  const [logDate, setLogDate] = useState(todayStr);
+  const [waterIntake, setWaterIntake] = useState(2.0);
+  const [actualCalories, setActualCalories] = useState('');
+  const [actualProtein, setActualProtein] = useState('');
+  const [meal1Planned, setMeal1Planned] = useState('');
+  const [meal1Actual, setMeal1Actual] = useState('');
+  const [meal1Status, setMeal1Status] = useState('as_planned');
+  const [meal2Planned, setMeal2Planned] = useState('');
+  const [meal2Actual, setMeal2Actual] = useState('');
+  const [meal2Status, setMeal2Status] = useState('as_planned');
+  const [mealsList, setMealsList] = useState([]);
+  const [logSaving, setLogSaving] = useState(false);
+  const [logMessage, setLogMessage] = useState('');
+
+  // Active Assigned Nutrition Plan & Proposed Plan State
+  const [assignedPlan, setAssignedPlan] = useState('');
+  const [loadingPlan, setLoadingPlan] = useState(false);
+  const [proposedText, setProposedText] = useState('');
+  const [proposedStatus, setProposedStatus] = useState('');
+  const [submittingProposed, setSubmittingProposed] = useState(false);
+
+  // AI Nutrition Coach State
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiMessages, setAiMessages] = useState([
+    {
+      role: 'assistant',
+      text: t('dashboard.ai.welcomeMessage', "Hello! I am Coach Malek's AI Assistant. Ask me anything about your custom plan, food substitutions, or daily targets!")
+    }
+  ]);
+  const [aiUsage, setAiUsage] = useState({ remaining: 10, dailyLimit: 10 });
+
+  // Progress & Client Transformations State
+  const [chartData, setChartData] = useState(null);
+  const [clientTransformation, setClientTransformation] = useState(null);
+  const [loadingProgress, setLoadingProgress] = useState(false);
 
   const isPasswordAccount = user?.providerData?.[0]?.providerId === 'password';
   const needsVerification = !isAdmin && isPasswordAccount && !user?.emailVerified;
+
+  // Load User Nutrition Plan & Proposed Plans
+  useEffect(() => {
+    let active = true;
+    async function loadPlanData() {
+      if (!db || !user?.uid) return;
+      setLoadingPlan(true);
+      try {
+        const planSnap = await getDoc(doc(db, 'nutritionPlans', user.uid));
+        if (active && planSnap.exists()) {
+          setAssignedPlan(planSnap.data().body || '');
+        }
+      } catch (err) {
+        console.warn('Error loading nutrition plan:', err);
+      } finally {
+        if (active) setLoadingPlan(false);
+      }
+    }
+    loadPlanData();
+    return () => { active = false; };
+  }, [user?.uid]);
+
+  // Load Daily Log for Selected Date
+  useEffect(() => {
+    let active = true;
+    async function loadDailyLog() {
+      if (!db || !user?.uid || !logDate) return;
+      try {
+        const logSnap = await getDoc(doc(db, 'dailyLogs', `${user.uid}_${logDate}`));
+        if (active) {
+          if (logSnap.exists()) {
+            const d = logSnap.data();
+            setWaterIntake(d.waterIntakeLiters ?? 2.0);
+            if (d.totals) {
+              setActualCalories(d.totals.actualCalories ? String(d.totals.actualCalories) : '');
+              setActualProtein(d.totals.actualProtein ? String(d.totals.actualProtein) : '');
+            } else {
+              setActualCalories('');
+              setActualProtein('');
+            }
+            if (Array.isArray(d.meals) && d.meals.length > 0) {
+              setMealsList(d.meals);
+              if (d.meals[0]) {
+                setMeal1Planned(d.meals[0].planned || '');
+                setMeal1Actual(d.meals[0].actual || '');
+                setMeal1Status(d.meals[0].status || 'as_planned');
+              }
+              if (d.meals[1]) {
+                setMeal2Planned(d.meals[1].planned || '');
+                setMeal2Actual(d.meals[1].actual || '');
+                setMeal2Status(d.meals[1].status || 'as_planned');
+              }
+            } else {
+              setMealsList([]);
+            }
+          } else {
+            // Reset to defaults for empty dates
+            setWaterIntake(2.0);
+            setActualCalories('');
+            setActualProtein('');
+            setMeal1Planned('');
+            setMeal1Actual('');
+            setMeal1Status('as_planned');
+            setMeal2Planned('');
+            setMeal2Actual('');
+            setMeal2Status('as_planned');
+            setMealsList([]);
+          }
+        }
+      } catch (err) {
+        console.warn('Error loading daily log:', err);
+      }
+    }
+    loadDailyLog();
+    return () => { active = false; };
+  }, [user?.uid, logDate]);
+
+  // Load Progress Charts & Client Transformation Photos
+  useEffect(() => {
+    let active = true;
+    async function loadProgressAndTransformations() {
+      if (!db || !user?.uid) return;
+      setLoadingProgress(true);
+      try {
+        const [chartSnap, transSnap] = await Promise.all([
+          getDoc(doc(db, 'progressCharts', user.uid)),
+          getDoc(doc(db, 'clientTransformations', user.uid))
+        ]);
+        if (active) {
+          if (chartSnap.exists()) setChartData(chartSnap.data());
+          if (transSnap.exists()) setClientTransformation(transSnap.data());
+        }
+      } catch (err) {
+        console.warn('Error loading progress data:', err);
+      } finally {
+        if (active) setLoadingProgress(false);
+      }
+    }
+    loadProgressAndTransformations();
+    return () => { active = false; };
+  }, [user?.uid]);
+
+  // Handle Save Daily Log
+  async function handleSaveDailyLog(e) {
+    e.preventDefault();
+    if (!db || !user?.uid) return;
+    setLogSaving(true);
+    setLogMessage('');
+    try {
+      const plannedCals = Math.round(((profile?.targetCaloriesMin || 1800) + (profile?.targetCaloriesMax || 2200)) / 2);
+      const plannedProt = Math.round(((profile?.targetProteinMin || 140) + (profile?.targetProteinMax || 180)) / 2);
+      const actCals = Number(actualCalories) || 0;
+      const actProt = Number(actualProtein) || 0;
+      const calAdherence = plannedCals > 0 ? Math.min(100, Math.round((actCals / plannedCals) * 100)) : 100;
+
+      const logDocRef = doc(db, 'dailyLogs', `${user.uid}_${logDate}`);
+      await setDoc(logDocRef, {
+        userId: user.uid,
+        date: logDate,
+        waterIntakeLiters: Number(waterIntake),
+        waterGoalLiters: 3.0,
+        totals: {
+          plannedCalories: plannedCals,
+          actualCalories: actCals,
+          plannedProtein: plannedProt,
+          actualProtein: actProt,
+          adherencePercentage: calAdherence
+        },
+        meals: Array.isArray(mealsList) && mealsList.length > 0
+          ? mealsList.map((m, idx) => {
+              if (idx === 0) return { ...m, planned: meal1Planned, actual: meal1Actual, status: meal1Status };
+              if (idx === 1) return { ...m, planned: meal2Planned, actual: meal2Actual, status: meal2Status };
+              return m;
+            })
+          : [
+              { mealName: t('dashboard.tracking.meal1', 'Meal 1'), planned: meal1Planned, actual: meal1Actual, status: meal1Status },
+              { mealName: t('dashboard.tracking.meal2', 'Meal 2'), planned: meal2Planned, actual: meal2Actual, status: meal2Status }
+            ],
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+
+      setLogMessage(t('dashboard.tracking.saveSuccess', 'Daily log saved successfully!'));
+      window.setTimeout(() => setLogMessage(''), 3000);
+    } catch (err) {
+      console.error('Error saving log:', err);
+      setLogMessage(t('admin.saveError', 'Failed to save daily log.'));
+    } finally {
+      setLogSaving(false);
+    }
+  }
+
+  // Handle Submit Proposed Nutrition Plan
+  async function handleSubmitProposedPlan(e) {
+    e.preventDefault();
+    if (!db || !user?.uid || !proposedText.trim()) return;
+    setSubmittingProposed(true);
+    setProposedStatus('');
+    try {
+      await addDoc(collection(db, 'proposedPlans'), {
+        userId: user.uid,
+        userName: profile?.displayName || user.email || 'Client',
+        body: proposedText.trim(),
+        status: 'pending',
+        createdAt: serverTimestamp()
+      });
+      setProposedStatus(t('dashboard.nutrition.proposedSuccess', 'Meal plan proposed! Coach Malek will review and activate it soon.'));
+      setProposedText('');
+    } catch (err) {
+      console.error('Error proposing plan:', err);
+      setProposedStatus(t('admin.saveError', 'Failed to submit plan proposal.'));
+    } finally {
+      setSubmittingProposed(false);
+    }
+  }
+
+  // Handle Send AI Coach Prompt
+  async function handleSendAiPrompt(e) {
+    e.preventDefault();
+    if (!aiPrompt.trim() || aiLoading) return;
+    const userMsg = aiPrompt.trim();
+    setAiPrompt('');
+    setAiMessages((prev) => [...prev, { role: 'user', text: userMsg }]);
+    setAiLoading(true);
+
+    try {
+      const response = await askAiCoach({ prompt: userMsg });
+      const replyText = response?.reply || response?.data?.reply;
+      const remainingVal = typeof response?.remaining === 'number' ? response.remaining : response?.data?.remaining;
+      const limitVal = response?.dailyLimit || response?.data?.dailyLimit || 10;
+
+      if (replyText) {
+        setAiMessages((prev) => [...prev, { role: 'assistant', text: replyText }]);
+        if (typeof remainingVal === 'number') {
+          setAiUsage({ remaining: remainingVal, dailyLimit: limitVal });
+        }
+      } else {
+        setAiMessages((prev) => [...prev, { role: 'assistant', text: t('dashboard.ai.errorReply', 'Sorry, I could not process your request right now.') }]);
+      }
+    } catch (err) {
+      console.error('AI Coach invocation error:', err);
+      setAiMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: err?.message || t('dashboard.ai.errorReply', 'AI Coach is temporarily unavailable.') }
+      ]);
+    } finally {
+      setAiLoading(false);
+    }
+  }
 
   async function handleResend() {
     setResendStatus('');
@@ -1130,6 +1392,17 @@ function Dashboard({ language, onGo, t }) {
       setResendStatus(t('auth.errors.generic'));
     }
   }
+
+  const tabsConfig = [
+    ['overview', t('dashboard.tabs.overview', 'Overview'), <LayoutDashboard key="ov" size={16} />],
+    ['nutrition', t('dashboard.tabs.nutrition', 'Nutrition'), <Apple key="nu" size={16} />],
+    ['ai', t('dashboard.tabs.ai', 'AI Coach'), <Sparkles key="ai" size={16} />],
+    ['tracking', t('dashboard.tabs.tracking', 'Daily Log'), <Calendar key="tr" size={16} />],
+    ['progress', t('dashboard.tabs.progress', 'Progress'), <BarChart3 key="pr" size={16} />],
+    ['transformations', t('dashboard.tabs.transformations', 'Before & After'), <ImageIcon key="tf" size={16} />],
+    ['training', t('dashboard.tabs.training', 'Training'), <Dumbbell key="tg" size={16} />],
+    ['profile', t('dashboard.tabs.profile', 'Profile'), <UserRound key="pf" size={16} />]
+  ];
 
   return (
     <main className="section dashboard-view">
@@ -1192,10 +1465,7 @@ function Dashboard({ language, onGo, t }) {
       ) : (
       <div className="tabbed-dashboard-container">
         <nav className="dashboard-tabs-bar" aria-label="Dashboard Tabs">
-          {[
-            ['training', t('dashboard.tabs.training', 'Training & Videos'), <Dumbbell key="tr" size={16} />],
-            ['profile', t('dashboard.tabs.profile', 'Profile & Assessment'), <UserRound key="pf" size={16} />]
-          ].map(([key, label, icon]) => (
+          {tabsConfig.map(([key, label, icon]) => (
             <button
               key={key}
               type="button"
@@ -1209,8 +1479,429 @@ function Dashboard({ language, onGo, t }) {
         </nav>
 
         <div className="tab-content-wrapper">
+          {/* OVERVIEW TAB */}
+          {activeTab === 'overview' && (
+            <div className="dashboard-grid">
+              <section className="tool-panel wide guide-header-panel">
+                <div className="panel-title">
+                  <Sparkles size={20} className="text-accent" />
+                  <h2>{t('dashboard.overview.welcomeTitle', 'Welcome to Your Elevate Coaching Portal')}</h2>
+                </div>
+                <p className="guide-body">
+                  {t('dashboard.overview.welcomeBody', 'Here is your central command center for training, nutrition, progress metrics, and AI coaching. Use the tabs above to navigate your personalized plan.')}
+                </p>
+              </section>
+
+              <div className="overview-summary-grid">
+                <div className="summary-card">
+                  <div className="summary-card-icon"><Flame size={20} /></div>
+                  <div className="summary-card-content">
+                    <span className="summary-label">{t('onboarding.calorieTargetLabel', 'Daily Calorie Target')}</span>
+                    <strong>{profile?.targetCaloriesMin || 1800} - {profile?.targetCaloriesMax || 2200} kcal</strong>
+                    <span className="summary-sub">{t('dashboard.overview.tdeeLabel', 'TDEE')}: {profile?.calculatedTdee || 2400} kcal/day</span>
+                  </div>
+                </div>
+
+                <div className="summary-card">
+                  <div className="summary-card-icon"><Utensils size={20} /></div>
+                  <div className="summary-card-content">
+                    <span className="summary-label">{t('onboarding.proteinTargetLabel', 'Protein Goal')}</span>
+                    <strong>{profile?.targetProteinMin || 140} - {profile?.targetProteinMax || 180} g</strong>
+                    <span className="summary-sub">{t('dashboard.overview.proteinInfo', '1.8 - 2.2g per kg bodyweight')}</span>
+                  </div>
+                </div>
+
+                <div className="summary-card">
+                  <div className="summary-card-icon"><Dumbbell size={20} /></div>
+                  <div className="summary-card-content">
+                    <span className="summary-label">{t('onboarding.workoutDays', 'Workout Frequency')}</span>
+                    <strong>{profile?.boostTrialAssessment?.workoutDaysPerWeek || 4} {t('dashboard.overview.daysPerWeek', 'Days / Week')}</strong>
+                    <span className="summary-sub">{t('onboarding.goal', 'Goal')}: {profile?.mainGoal || 'lose_fat'}</span>
+                  </div>
+                </div>
+
+                <div className="summary-card">
+                  <div className="summary-card-icon"><Shield size={20} /></div>
+                  <div className="summary-card-content">
+                    <span className="summary-label">{t('dashboard.overview.coachingStatus', 'Coaching Status')}</span>
+                    <strong className="status-badge active">{t('dashboard.active', 'Active Client')}</strong>
+                    <span className="summary-sub">{profile?.packageId ? profile.packageId.toUpperCase() : 'MOMENTUM'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <section className="tool-panel wide quick-actions-panel">
+                <div className="panel-title">
+                  <Target size={20} />
+                  <h2>{t('dashboard.overview.quickActionsTitle', 'Quick Navigation & Next Steps')}</h2>
+                </div>
+                <div className="quick-actions-grid">
+                  <button type="button" className="action-tile" onClick={() => setActiveTab('nutrition')}>
+                    <Apple size={24} />
+                    <strong>{t('dashboard.overview.viewPlan', 'View Meal Plan')}</strong>
+                    <p>{t('dashboard.overview.viewPlanDesc', 'Check your assigned nutrition and macros.')}</p>
+                  </button>
+                  <button type="button" className="action-tile" onClick={() => setActiveTab('tracking')}>
+                    <Calendar size={24} />
+                    <strong>{t('dashboard.overview.logToday', "Log Today's Meals")}</strong>
+                    <p>{t('dashboard.overview.logTodayDesc', 'Track water, actual intake, and adherence.')}</p>
+                  </button>
+                  <button type="button" className="action-tile" onClick={() => setActiveTab('ai')}>
+                    <Sparkles size={24} />
+                    <strong>{t('dashboard.overview.askAi', 'Ask AI Coach')}</strong>
+                    <p>{t('dashboard.overview.askAiDesc', 'Get instant food substitution advice.')}</p>
+                  </button>
+                  <button type="button" className="action-tile" onClick={() => setActiveTab('training')}>
+                    <Dumbbell size={24} />
+                    <strong>{t('dashboard.overview.watchVideos', 'Watch Workouts')}</strong>
+                    <p>{t('dashboard.overview.watchVideosDesc', 'Access video execution library.')}</p>
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* NUTRITION & MEAL PLAN TAB */}
+          {activeTab === 'nutrition' && (
+            <div className="dashboard-grid">
+              <section className="tool-panel wide explanatory-card">
+                <div className="panel-title">
+                  <Info size={20} className="text-accent" />
+                  <h2>{t('dashboard.nutrition.guideTitle', 'Personalized Nutrition & Meal Plan')}</h2>
+                </div>
+                <div className="guide-box">
+                  <p><strong>{t('dashboard.nutrition.whatIsThisTitle', 'What is this?')}</strong> {t('dashboard.nutrition.whatIsThisBody', 'This is your custom nutrition program designed by Coach Malek based on your weight goals, metabolism, and posture requirements.')}</p>
+                  <p><strong>{t('dashboard.nutrition.whyUsefulTitle', 'Why is it useful?')}</strong> {t('dashboard.nutrition.whyUsefulBody', 'Following your calibrated macronutrients ensures steady fat loss, muscle preservation, and optimal workout recovery.')}</p>
+                  <p><strong>{t('dashboard.nutrition.whatToDoTitle', 'What should I do?')}</strong> {t('dashboard.nutrition.whatToDoBody', 'Follow your daily plan below. If you prefer alternative foods, propose a plan variation to your coach or ask the AI Coach for quick substitutions.')}</p>
+                </div>
+              </section>
+
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <Apple size={20} />
+                  <h2>{t('dashboard.nutrition.assignedPlanTitle', 'Active Assigned Meal Plan')}</h2>
+                </div>
+                {loadingPlan ? (
+                  <p className="admin-hint">{t('dashboard.loading', 'Loading plan...')}</p>
+                ) : assignedPlan ? (
+                  <div className="assigned-plan-display">
+                    <pre className="markdown-plan-text">{assignedPlan}</pre>
+                  </div>
+                ) : (
+                  <div className="empty-state-box">
+                    <Apple size={32} />
+                    <p>{t('dashboard.nutrition.noPlanAssigned', 'No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!')}</p>
+                  </div>
+                )}
+              </section>
+
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <Send size={20} />
+                  <h2>{t('dashboard.nutrition.proposeTitle', 'Propose a Meal Plan Variation')}</h2>
+                </div>
+                <form onSubmit={handleSubmitProposedPlan} className="proposal-form">
+                  <p className="admin-hint">{t('dashboard.nutrition.proposeHint', "Would you like to swap certain foods or meal schedules? Enter your proposed plan below for Coach Malek's review.")}</p>
+                  <textarea
+                    rows={4}
+                    value={proposedText}
+                    onChange={(e) => setProposedText(e.target.value)}
+                    placeholder={t('dashboard.nutrition.proposePlaceholder', 'e.g. Swap 150g Chicken Breast for 180g White Fish in Meal 2...')}
+                    required
+                  />
+                  <div className="wizard-actions">
+                    <span />
+                    <button className="primary-action compact" type="submit" disabled={submittingProposed}>
+                      <Send size={16} />
+                      {submittingProposed ? t('admin.uploading', 'Submitting...') : t('dashboard.nutrition.submitProposal', 'Submit Proposal to Coach')}
+                    </button>
+                  </div>
+                  {proposedStatus && <p className="form-status" style={{ marginTop: '0.75rem' }}>{proposedStatus}</p>}
+                </form>
+              </section>
+            </div>
+          )}
+
+          {/* AI NUTRITION COACH TAB */}
+          {activeTab === 'ai' && (
+            <div className="dashboard-grid">
+              <section className="tool-panel wide explanatory-card">
+                <div className="panel-title">
+                  <Bot size={20} className="text-accent" />
+                  <h2>{t('dashboard.ai.guideTitle', 'AI Nutrition & Food Assistant')}</h2>
+                </div>
+                <div className="guide-box">
+                  <p><strong>{t('dashboard.ai.whatIsThisTitle', 'What is this?')}</strong> {t('dashboard.ai.whatIsThisBody', "Your 24/7 AI Nutrition Assistant, directly synced with your active meal plan and today's food log.")}</p>
+                  <p><strong>{t('dashboard.ai.whyUsefulTitle', 'Why is it useful?')}</strong> {t('dashboard.ai.whyUsefulBody', 'Get immediate answers when dining out, replacing ingredients, or calculating macros without waiting for manual replies.')}</p>
+                </div>
+              </section>
+
+              <section className="tool-panel wide ai-chat-panel">
+                <div className="panel-title flex-between">
+                  <div className="flex-title">
+                    <Sparkles size={20} />
+                    <h2>{t('dashboard.ai.chatTitle', "Chat with Coach Malek's AI Assistant")}</h2>
+                  </div>
+                  <span className="quota-badge">
+                    {t('dashboard.ai.quotaLabel', 'Daily Quota')}: {aiUsage.remaining} / {aiUsage.dailyLimit} {t('dashboard.ai.left', 'left')}
+                  </span>
+                </div>
+
+                <div className="ai-messages-container">
+                  {aiMessages.map((msg, index) => (
+                    <div key={index} className={`ai-message-bubble ${msg.role}`}>
+                      <div className="msg-avatar">
+                        {msg.role === 'assistant' ? <Bot size={18} /> : <UserRound size={18} />}
+                      </div>
+                      <div className="msg-content">
+                        <p>{msg.text}</p>
+                      </div>
+                    </div>
+                  ))}
+                  {aiLoading && (
+                    <div className="ai-message-bubble assistant loading">
+                      <div className="msg-avatar"><Bot size={18} /></div>
+                      <div className="msg-content"><p className="pulse">{t('dashboard.ai.thinking', 'AI Coach is calculating response...')}</p></div>
+                    </div>
+                  )}
+                </div>
+
+                <form onSubmit={handleSendAiPrompt} className="ai-input-bar">
+                  <input
+                    type="text"
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    placeholder={t('dashboard.ai.inputPlaceholder', 'e.g. I run out of rice today, what can I substitute for 150g cooked rice?')}
+                    disabled={aiLoading || aiUsage.remaining <= 0}
+                  />
+                  <button className="primary-action compact" type="submit" disabled={aiLoading || !aiPrompt.trim() || aiUsage.remaining <= 0}>
+                    <Send size={16} />
+                  </button>
+                </form>
+              </section>
+            </div>
+          )}
+
+          {/* DAILY TRACKING TAB */}
+          {activeTab === 'tracking' && (
+            <div className="dashboard-grid">
+              <section className="tool-panel wide explanatory-card">
+                <div className="panel-title">
+                  <Calendar size={20} className="text-accent" />
+                  <h2>{t('dashboard.tracking.guideTitle', 'Daily Food & Water Tracker')}</h2>
+                </div>
+                <div className="guide-box">
+                  <p><strong>{t('dashboard.tracking.whatIsThisTitle', 'What is this?')}</strong> {t('dashboard.tracking.whatIsThisBody', 'Your daily diary to record water intake, actual calorie/protein consumption, and meal execution status.')}</p>
+                  <p><strong>{t('dashboard.tracking.whyUsefulTitle', 'Why is it useful?')}</strong> {t('dashboard.tracking.whyUsefulBody', 'Tracking adherence keeps you accountable and helps Coach Malek fine-tune your calorie targets during periodic check-ins.')}</p>
+                </div>
+              </section>
+
+              <section className="tool-panel wide">
+                <form onSubmit={handleSaveDailyLog} className="daily-tracker-form">
+                  <div className="tracker-top-bar">
+                    <label className="date-picker-label">
+                      <span>{t('dashboard.tracking.selectDate', 'Log Date')}</span>
+                      <input
+                        type="date"
+                        value={logDate}
+                        onChange={(e) => setLogDate(e.target.value)}
+                        className="date-input"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="tracker-sections-grid">
+                    <div className="tracker-subcard">
+                      <h3><Droplets size={18} /> {t('dashboard.tracking.waterTitle', 'Water Intake')}</h3>
+                      <p className="admin-hint">{t('dashboard.tracking.waterHint', 'Target: 3.0 Liters / day')}</p>
+                      <div className="water-control-row">
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          max="10"
+                          value={waterIntake}
+                          onChange={(e) => setWaterIntake(Number(e.target.value) || 0)}
+                          className="date-input"
+                          style={{ width: '120px' }}
+                        />
+                        <span className="water-val">Liters</span>
+                      </div>
+                    </div>
+
+                    <div className="tracker-subcard">
+                      <h3><Flame size={18} /> {t('dashboard.tracking.macroTotalsTitle', 'Daily Macro Totals')}</h3>
+                      <div className="wizard-form-grid compact-grid">
+                        <label>
+                          {t('dashboard.tracking.actualCalories', 'Actual Calories (kcal)')}
+                          <input
+                            type="number"
+                            value={actualCalories}
+                            onChange={(e) => setActualCalories(e.target.value)}
+                            placeholder={`${profile?.targetCaloriesMin || 1800}-${profile?.targetCaloriesMax || 2200}`}
+                          />
+                        </label>
+                        <label>
+                          {t('dashboard.tracking.actualProtein', 'Actual Protein (g)')}
+                          <input
+                            type="number"
+                            value={actualProtein}
+                            onChange={(e) => setActualProtein(e.target.value)}
+                            placeholder={`${profile?.targetProteinMin || 140}-${profile?.targetProteinMax || 180}`}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="tracker-meals-box">
+                    <h3><Utensils size={18} /> {t('dashboard.tracking.mealsTitle', 'Meal Adherence')}</h3>
+                    <div className="meals-log-grid">
+                      <div className="meal-log-card">
+                        <strong>{t('dashboard.tracking.meal1', 'Meal 1')}</strong>
+                        <div className="wizard-form-grid compact-grid">
+                          <label>
+                            {t('dashboard.tracking.planned', 'Planned')}
+                            <input type="text" value={meal1Planned} onChange={(e) => setMeal1Planned(e.target.value)} placeholder="e.g. 3 Eggs + 50g Oats" />
+                          </label>
+                          <label>
+                            {t('dashboard.tracking.actual', 'Actual Eaten')}
+                            <input type="text" value={meal1Actual} onChange={(e) => setMeal1Actual(e.target.value)} placeholder="e.g. Same as planned" />
+                          </label>
+                          <label>
+                            {t('dashboard.tracking.status', 'Status')}
+                            <select value={meal1Status} onChange={(e) => setMeal1Status(e.target.value)}>
+                              <option value="as_planned">{t('dashboard.tracking.statusAsPlanned', '100% As Planned')}</option>
+                              <option value="modified">{t('dashboard.tracking.statusModified', 'Modified / Swapped')}</option>
+                              <option value="skipped">{t('dashboard.tracking.statusSkipped', 'Skipped Meal')}</option>
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="meal-log-card">
+                        <strong>{t('dashboard.tracking.meal2', 'Meal 2')}</strong>
+                        <div className="wizard-form-grid compact-grid">
+                          <label>
+                            {t('dashboard.tracking.planned', 'Planned')}
+                            <input type="text" value={meal2Planned} onChange={(e) => setMeal2Planned(e.target.value)} placeholder="e.g. 150g Chicken + 150g Rice" />
+                          </label>
+                          <label>
+                            {t('dashboard.tracking.actual', 'Actual Eaten')}
+                            <input type="text" value={meal2Actual} onChange={(e) => setMeal2Actual(e.target.value)} placeholder="e.g. Same as planned" />
+                          </label>
+                          <label>
+                            {t('dashboard.tracking.status', 'Status')}
+                            <select value={meal2Status} onChange={(e) => setMeal2Status(e.target.value)}>
+                              <option value="as_planned">{t('dashboard.tracking.statusAsPlanned', '100% As Planned')}</option>
+                              <option value="modified">{t('dashboard.tracking.statusModified', 'Modified / Swapped')}</option>
+                              <option value="skipped">{t('dashboard.tracking.statusSkipped', 'Skipped Meal')}</option>
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="wizard-actions">
+                    <span />
+                    <button className="primary-action compact" type="submit" disabled={logSaving}>
+                      <Save size={16} />
+                      {logSaving ? t('admin.uploading', 'Saving...') : t('dashboard.tracking.saveLog', 'Save Daily Log')}
+                    </button>
+                  </div>
+                  {logMessage && <p className="form-status" style={{ marginTop: '0.75rem' }}>{logMessage}</p>}
+                </form>
+              </section>
+            </div>
+          )}
+
+          {/* PROGRESS & METRICS TAB */}
+          {activeTab === 'progress' && (
+            <div className="dashboard-grid">
+              <section className="tool-panel wide explanatory-card">
+                <div className="panel-title">
+                  <BarChart3 size={20} className="text-accent" />
+                  <h2>{t('dashboard.progress.guideTitle', 'Body Metrics & Progress Analytics')}</h2>
+                </div>
+                <div className="guide-box">
+                  <p><strong>{t('dashboard.progress.whatIsThisTitle', 'What is this?')}</strong> {t('dashboard.progress.whatIsThisBody', 'Interactive charts and body measurement histories monitored by Coach Malek.')}</p>
+                  <p><strong>{t('dashboard.progress.whyUsefulTitle', 'Why is it useful?')}</strong> {t('dashboard.progress.whyUsefulBody', 'Visualizing trend lines confirms weight loss trajectory and body composition improvements over time.')}</p>
+                </div>
+              </section>
+
+              <section className="tool-panel wide">
+                {loadingProgress ? (
+                  <p className="admin-hint">{t('dashboard.loading', 'Loading charts...')}</p>
+                ) : chartData ? (
+                  <ProgressChart chart={chartData} label={chartData.title || t('dashboard.progressChart')} language={language} t={t} />
+                ) : (
+                  <div className="empty-state-box">
+                    <BarChart3 size={32} />
+                    <p>{t('dashboard.progress.noChartsYet', 'No progress chart configured for your account yet. Coach Malek will publish your tracking metrics soon!')}</p>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* BEFORE & AFTER TAB */}
+          {activeTab === 'transformations' && (
+            <div className="dashboard-grid">
+              <section className="tool-panel wide explanatory-card">
+                <div className="panel-title">
+                  <ImageIcon size={20} className="text-accent" />
+                  <h2>{t('dashboard.transformations.guideTitle', 'Personal Transformation Photos')}</h2>
+                </div>
+                <div className="guide-box">
+                  <p><strong>{t('dashboard.transformations.whatIsThisTitle', 'What is this?')}</strong> {t('dashboard.transformations.whatIsThisBody', 'Your side-by-side visual physique progression uploaded during check-ins.')}</p>
+                  <p><strong>{t('dashboard.transformations.whyUsefulTitle', 'Why is it useful?')}</strong> {t('dashboard.transformations.whyUsefulBody', 'Photos reveal muscle definition and posture correction that standard bathroom scales miss.')}</p>
+                </div>
+              </section>
+
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <ImageIcon size={20} />
+                  <h2>{t('dashboard.transformations.myPhotosTitle', 'My Physique Progression')}</h2>
+                </div>
+                {loadingProgress ? (
+                  <p className="admin-hint">{t('dashboard.loading', 'Loading photos...')}</p>
+                ) : clientTransformation && (clientTransformation.beforeUrl || clientTransformation.afterUrl) ? (
+                  <div className="personal-transformation-view">
+                    <TransformationCard
+                      item={{
+                        id: 'my-trans',
+                        caption: clientTransformation.caption || t('dashboard.transformations.myProgressCaption', 'Client Physique Progress'),
+                        beforeUrl: clientTransformation.beforeUrl,
+                        afterUrl: clientTransformation.afterUrl
+                      }}
+                      t={t}
+                    />
+                  </div>
+                ) : (
+                  <div className="empty-state-box">
+                    <ImageIcon size={32} />
+                    <p>{t('dashboard.transformations.noPhotosYet', 'No transformation photos uploaded yet. Progress photos will be updated during your periodic review.')}</p>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* TRAINING & VIDEOS TAB */}
           {activeTab === 'training' && (
             <div className="dashboard-grid">
+              <section className="tool-panel wide explanatory-card">
+                <div className="panel-title">
+                  <Dumbbell size={20} className="text-accent" />
+                  <h2>{t('dashboard.training.guideTitle', 'Workout Video Library')}</h2>
+                </div>
+                <div className="guide-box">
+                  <p><strong>{t('dashboard.training.whatIsThisTitle', 'What is this?')}</strong> {t('dashboard.training.whatIsThisBody', 'High-definition exercise execution tutorials and technique instruction for your package tier.')}</p>
+                  <p><strong>{t('dashboard.training.whyUsefulTitle', 'Why is it useful?')}</strong> {t('dashboard.training.whyUsefulBody', 'Mastering correct form prevents injury, maximizes target muscle activation, and protects posture.')}</p>
+                </div>
+              </section>
+
               <section className="tool-panel wide">
                 <div className="panel-title">
                   <Video size={20} />
@@ -1220,6 +1911,11 @@ function Dashboard({ language, onGo, t }) {
                   <div className="locked-state">
                     <Lock size={24} />
                     <p>{t('dashboard.locked')}</p>
+                  </div>
+                ) : videos.length === 0 ? (
+                  <div className="empty-state-box">
+                    <Video size={32} />
+                    <p>{t('dashboard.training.noVideos', 'No exercise videos published for this tier yet.')}</p>
                   </div>
                 ) : (
                   <div className="video-list">
@@ -1232,6 +1928,7 @@ function Dashboard({ language, onGo, t }) {
             </div>
           )}
 
+          {/* PROFILE & ASSESSMENT TAB */}
           {activeTab === 'profile' && (
             <div className="dashboard-grid">
               <section className="tool-panel wide">
@@ -1246,11 +1943,26 @@ function Dashboard({ language, onGo, t }) {
                   <p><strong>{t('onboarding.weight')}:</strong> {profile?.weight} kg</p>
                   <p><strong>{t('onboarding.targetWeight')}:</strong> {profile?.targetWeight} kg</p>
                   <p><strong>{t('onboarding.goal')}:</strong> {profile?.mainGoal}</p>
+                  <p><strong>TDEE:</strong> {profile?.calculatedTdee} kcal/day</p>
+                  <p><strong>{t('onboarding.calorieTargetLabel')}:</strong> {profile?.targetCaloriesMin} - {profile?.targetCaloriesMax} kcal</p>
+                  <p><strong>{t('onboarding.proteinTargetLabel')}:</strong> {profile?.targetProteinMin} - {profile?.targetProteinMax} g</p>
                 </div>
+
+                {Array.isArray(profile?.postureConditions) && profile.postureConditions.length > 0 && (
+                  <div className="posture-summary-box" style={{ marginTop: '1.5rem' }}>
+                    <strong>{t('onboarding.postureSummary', 'Selected Posture Conditions')}</strong>
+                    <div className="posture-chip-list">
+                      {profile.postureConditions.map((cond) => (
+                        <span key={cond} className="posture-chip">{t(`onboarding.postures.${cond}`, cond)}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   className="switch-button"
-                  style={{ marginTop: '1rem' }}
+                  style={{ marginTop: '1.5rem' }}
                   onClick={async () => {
                     if (db && user) {
                       await setDoc(doc(db, 'users', user.uid), { onboardingCompleted: false }, { merge: true });
@@ -1258,7 +1970,8 @@ function Dashboard({ language, onGo, t }) {
                     }
                   }}
                 >
-                  {t('onboarding.editProfile', 'Edit Profile & Onboarding Settings')}
+                  <RotateCcw size={16} />
+                  {t('onboarding.editProfile', 'Edit Profile & Re-run Assessment Wizard')}
                 </button>
               </section>
             </div>

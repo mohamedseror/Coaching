@@ -36,10 +36,24 @@
     "proof3": "Private progress dashboard",
     "systemLabel": "Coach Malek",
     "systemTitle": "Train with structure. Transform with proof.",
-    "systemItems": ["Custom workouts ready", "Nutrition targets made simple", "Progress photos tracked"],
+    "systemItems": [
+      "Custom workouts ready",
+      "Nutrition targets made simple",
+      "Progress photos tracked"
+    ],
     "chartLabel": "4-week momentum snapshot",
-    "chartWeeks": ["Wk 1", "Wk 2", "Wk 3", "Wk 4"],
-    "markers": ["Train", "Eat", "Check in", "Transform"]
+    "chartWeeks": [
+      "Wk 1",
+      "Wk 2",
+      "Wk 3",
+      "Wk 4"
+    ],
+    "markers": [
+      "Train",
+      "Eat",
+      "Check in",
+      "Transform"
+    ]
   },
   "about": {
     "eyebrow": "Meet Malek",
@@ -63,17 +77,34 @@
       "foundation": {
         "name": "Foundation",
         "tagline": "For rebuilding structure without overwhelming your week.",
-        "features": ["Two 1:1 calls monthly", "Starter habit audit", "Simple nutrition targets", "Monthly progress review"]
+        "features": [
+          "Two 1:1 calls monthly",
+          "Starter habit audit",
+          "Simple nutrition targets",
+          "Monthly progress review"
+        ]
       },
       "momentum": {
         "name": "Momentum",
         "tagline": "For consistent action, sharper accountability, and faster feedback.",
-        "features": ["Weekly 1:1 calls", "Custom training video playlist", "Nutrition plan updates", "WhatsApp check-ins", "Progress dashboard"]
+        "features": [
+          "Weekly 1:1 calls",
+          "Custom training video playlist",
+          "Nutrition plan updates",
+          "WhatsApp check-ins",
+          "Progress dashboard"
+        ]
       },
       "ascension": {
         "name": "Ascension",
         "tagline": "For a deep reset with close support across life, health, and work.",
-        "features": ["Two calls weekly", "Priority voice-note support", "Advanced habit design", "Family/workflow planning", "Full performance review"]
+        "features": [
+          "Two calls weekly",
+          "Priority voice-note support",
+          "Advanced habit design",
+          "Family/workflow planning",
+          "Full performance review"
+        ]
       }
     }
   },
@@ -242,11 +273,12 @@
   "dashboard": {
     "tabs": {
       "overview": "Overview",
-      "nutrition": "Nutrition",
-      "dailyTracking": "Daily Tracking",
-      "progress": "Progress",
-      "gallery": "Before & After",
-      "training": "Training & Videos",
+      "nutrition": "Nutrition & Meal Plan",
+      "ai": "AI Nutrition Coach",
+      "tracking": "Daily Log & Tracker",
+      "progress": "Body Metrics",
+      "transformations": "Before & After",
+      "training": "Workout Library",
       "profile": "Profile & Assessment"
     },
     "backHome": "Back to home",
@@ -263,8 +295,30 @@
     "active": "Active subscription",
     "inactive": "Subscription pending",
     "videos": "Training videos",
-    "nutrition": "Nutrition plan",
-    "progress": "Progress tracking",
+    "nutrition": {
+      "guideTitle": "Personalized Nutrition & Meal Plan",
+      "whatIsThisTitle": "What is this?",
+      "whatIsThisBody": "This is your custom nutrition program designed by Coach Malek based on your weight goals, metabolism, and posture requirements.",
+      "whyUsefulTitle": "Why is it useful?",
+      "whyUsefulBody": "Following your calibrated macronutrients ensures steady fat loss, muscle preservation, and optimal workout recovery.",
+      "whatToDoTitle": "What should I do?",
+      "whatToDoBody": "Follow your daily plan below. If you prefer alternative foods, propose a plan variation to your coach or ask the AI Coach for quick substitutions.",
+      "assignedPlanTitle": "Active Assigned Meal Plan",
+      "noPlanAssigned": "No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!",
+      "proposeTitle": "Propose a Meal Plan Variation",
+      "proposeHint": "Would you like to swap certain foods or meal schedules? Enter your proposed plan below for Coach Malek's review.",
+      "proposePlaceholder": "e.g. Swap 150g Chicken Breast for 180g White Fish in Meal 2...",
+      "submitProposal": "Submit Proposal to Coach",
+      "proposedSuccess": "Meal plan proposed! Coach Malek will review and activate it soon."
+    },
+    "progress": {
+      "guideTitle": "Body Metrics & Progress Analytics",
+      "whatIsThisTitle": "What is this?",
+      "whatIsThisBody": "Interactive charts and body measurement histories monitored by Coach Malek.",
+      "whyUsefulTitle": "Why is it useful?",
+      "whyUsefulBody": "Visualizing trend lines confirms weight loss trajectory and body composition improvements over time.",
+      "noChartsYet": "No progress chart configured for your account yet. Coach Malek will publish your tracking metrics soon!"
+    },
     "myProgress": "My progress photos",
     "myProgressHint": "Your before/after photos appear here after Malek uploads them from the admin dashboard.",
     "myChart": "My progress chart",
@@ -344,6 +398,79 @@
       "pending_review": "Pending Admin Review",
       "approved": "Approved & Active",
       "rejected": "Rejected"
+    },
+    "overview": {
+      "welcomeTitle": "Welcome to Your Elevate Coaching Portal",
+      "welcomeBody": "Here is your central command center for training, nutrition, progress metrics, and AI coaching. Use the tabs above to navigate your personalized plan.",
+      "tdeeLabel": "TDEE",
+      "proteinInfo": "1.8 - 2.2g per kg bodyweight",
+      "coachingStatus": "Coaching Status",
+      "daysPerWeek": "Days / Week",
+      "quickActionsTitle": "Quick Navigation & Next Steps",
+      "viewPlan": "View Meal Plan",
+      "viewPlanDesc": "Check your assigned nutrition and macros.",
+      "logToday": "Log Today's Meals",
+      "logTodayDesc": "Track water, actual intake, and adherence.",
+      "askAi": "Ask AI Coach",
+      "askAiDesc": "Get instant food substitution advice.",
+      "watchVideos": "Watch Workouts",
+      "watchVideosDesc": "Access video execution library."
+    },
+    "ai": {
+      "guideTitle": "AI Nutrition & Food Assistant",
+      "whatIsThisTitle": "What is this?",
+      "whatIsThisBody": "Your 24/7 AI Nutrition Assistant, directly synced with your active meal plan and today's food log.",
+      "whyUsefulTitle": "Why is it useful?",
+      "whyUsefulBody": "Get immediate answers when dining out, replacing ingredients, or calculating macros without waiting for manual replies.",
+      "chatTitle": "Chat with Coach Malek's AI Assistant",
+      "welcomeMessage": "Hello! I am Coach Malek's AI Assistant. Ask me anything about your custom plan, food substitutions, or daily targets!",
+      "quotaLabel": "Daily Quota",
+      "left": "left",
+      "inputPlaceholder": "e.g. I run out of rice today, what can I substitute for 150g cooked rice?",
+      "thinking": "AI Coach is calculating response...",
+      "errorReply": "Sorry, I could not process your request right now."
+    },
+    "tracking": {
+      "guideTitle": "Daily Food & Water Tracker",
+      "whatIsThisTitle": "What is this?",
+      "whatIsThisBody": "Your daily diary to record water intake, actual calorie/protein consumption, and meal execution status.",
+      "whyUsefulTitle": "Why is it useful?",
+      "whyUsefulBody": "Tracking adherence keeps you accountable and helps Coach Malek fine-tune your calorie targets during periodic check-ins.",
+      "selectDate": "Log Date",
+      "waterTitle": "Water Intake",
+      "waterHint": "Target: 3.0 Liters / day",
+      "macroTotalsTitle": "Daily Macro Totals",
+      "actualCalories": "Actual Calories (kcal)",
+      "actualProtein": "Actual Protein (g)",
+      "mealsTitle": "Meal Adherence",
+      "meal1": "Meal 1",
+      "meal2": "Meal 2",
+      "planned": "Planned",
+      "actual": "Actual Eaten",
+      "status": "Status",
+      "statusAsPlanned": "100% As Planned",
+      "statusModified": "Modified / Swapped",
+      "statusSkipped": "Skipped Meal",
+      "saveLog": "Save Daily Log",
+      "saveSuccess": "Daily log saved successfully!"
+    },
+    "transformations": {
+      "guideTitle": "Personal Transformation Photos",
+      "whatIsThisTitle": "What is this?",
+      "whatIsThisBody": "Your side-by-side visual physique progression uploaded during check-ins.",
+      "whyUsefulTitle": "Why is it useful?",
+      "whyUsefulBody": "Photos reveal muscle definition and posture correction that standard bathroom scales miss.",
+      "myPhotosTitle": "My Physique Progression",
+      "myProgressCaption": "Client Physique Progress",
+      "noPhotosYet": "No transformation photos uploaded yet. Progress photos will be updated during your periodic review."
+    },
+    "training": {
+      "guideTitle": "Workout Video Library",
+      "whatIsThisTitle": "What is this?",
+      "whatIsThisBody": "High-definition exercise execution tutorials and technique instruction for your package tier.",
+      "whyUsefulTitle": "Why is it useful?",
+      "whyUsefulBody": "Mastering correct form prevents injury, maximizes target muscle activation, and protects posture.",
+      "noVideos": "No exercise videos published for this tier yet."
     }
   },
   "admin": {
