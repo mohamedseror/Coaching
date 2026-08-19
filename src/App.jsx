@@ -50,7 +50,7 @@ import {
 import { uploadToCloudinary } from './cloudinary.js';
 import { contactInfo, fallbackTransformations, fallbackVideos, packages, paymentDetails, paymentMethods, stats } from './data/content.js';
 import { useFirestoreCollection, usePackageOverrides, usePublicResults, useStorageUrl } from './hooks/useFirestoreCollection.js';
-import coachPhoto from './assets/coachphoto.jpg';
+import coachPhoto from './assets/coachPhoto.jpg';
 import enTranslations from './i18n/en.json';
 import arTranslations from './i18n/ar.json';
 import { PhoneInput } from "react-international-phone";
