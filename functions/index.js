@@ -22,6 +22,13 @@ const IFRAME_ID = 1059813;
 
 const PAYMOB_BASE = 'https://accept.paymob.com/api';
 
+const ALLOWED_ORIGINS = [
+  'https://coachmalek.mohamedredaa1999.workers.dev',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000'
+];
+
 // --- Step 1-3 of Paymob's classic "Accept" flow ---
 async function createPaymobIframeUrl({ amountCents, merchantOrderId, name, email, phone }, apiKey) {
   const authRes = await fetch(`${PAYMOB_BASE}/auth/tokens`, {
@@ -83,7 +90,7 @@ async function createPaymobIframeUrl({ amountCents, merchantOrderId, name, email
   return `https://accept.paymob.com/api/acceptance/iframes/${IFRAME_ID}?payment_token=${keyData.token}`;
 }
 
-exports.createPaymobPayment = onCall({ secrets: [PAYMOB_API_KEY] }, async (request) => {
+exports.createPaymobPayment = onCall({ cors: ALLOWED_ORIGINS, secrets: [PAYMOB_API_KEY] }, async (request) => {
   const { amountEgp, packageId, name, email, phone, reservationId } = request.data || {};
   if (!amountEgp || amountEgp <= 0) {
     throw new HttpsError('invalid-argument', 'A valid amount is required.');
@@ -191,7 +198,7 @@ exports.paymobWebhook = onRequest({ secrets: [PAYMOB_HMAC_SECRET] }, async (req,
 const DEFAULT_DAILY_LIMIT = 10;
 const GEMINI_MODEL = 'gemini-2.0-flash';
 
-exports.askAiCoach = onCall({ secrets: [GEMINI_API_KEY] }, async (request) => {
+exports.askAiCoach = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY] }, async (request) => {
   if (!request.auth || !request.auth.uid) {
     throw new HttpsError('unauthenticated', 'You must be logged in to ask the AI coach.');
   }
