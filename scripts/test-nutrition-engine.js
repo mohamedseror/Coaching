@@ -1,3 +1,5 @@
+/* global console */
+/* eslint-disable no-unused-vars */
 import assert from 'node:assert';
 import {
   calcTargets,

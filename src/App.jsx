@@ -10,11 +10,9 @@ import {
   Check,
   ChevronRight,
   CircleDollarSign,
-  Droplets,
   Dumbbell,
   Flame,
   Globe2,
-  HelpCircle,
   Image as ImageIcon,
   ImageUp,
   Info,
@@ -42,7 +40,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
-import { basisWeight, calcTargets, targetsMoved, rateBand, project } from './utils/nutritionEngine.js';
+import { basisWeight, calcTargets, targetsMoved } from './utils/nutritionEngine.js';
 import {
   addDoc,
   askAiCoach,
@@ -271,25 +269,6 @@ const getProjectionCopy = (projection, metric, language, t) => {
   return `At your current average progress, you could reach your ${metric.label} target in ${months}. Estimated target date: ${date}. Average change: ${rate} per month.`;
 };
 
-
-const formatProgressSummary = (entry, t, language) => {
-  const parts = Array.isArray(entry.metrics)
-    ? entry.metrics
-        .map((metric) => {
-          const preset = getMetricPreset(metric.type);
-          const value = Number.parseFloat(metric.value);
-          if (!Number.isFinite(value)) return '';
-          return `${metric.label || t(preset.labelKey, preset.id)}: ${formatMetricValue(value, metric.unit ?? preset.unit, language)}`;
-        })
-        .filter(Boolean)
-    : [];
-
-  if (!parts.length && entry.weight) parts.push(`${t('admin.weightLabel')}: ${entry.weight}`);
-  if (entry.waist) parts.push(`${t('admin.metricWaist', 'Waist')}: ${entry.waist} cm`);
-  if (entry.bodyFat) parts.push(`${t('admin.metricBodyFat', 'Body fat')}: ${entry.bodyFat}%`);
-  if (entry.energy) parts.push(`${t('admin.energyLabel')}: ${entry.energy}/10`);
-  return parts.length ? parts.join(' · ') : t('dashboard.noMeasurements', 'No measurements added');
-};
 
 
 const postureOptions = [
@@ -1135,21 +1114,7 @@ function Dashboard({ language, onGo, t }) {
   const [activeTab, setActiveTab] = useState('overview');
   const [resendStatus, setResendStatus] = useState('');
 
-  // Daily Tracking State
   const todayStr = new Date().toISOString().split('T')[0];
-  const [logDate, setLogDate] = useState(todayStr);
-  const [waterIntake, setWaterIntake] = useState(2.0);
-  const [actualCalories, setActualCalories] = useState('');
-  const [actualProtein, setActualProtein] = useState('');
-  const [meal1Planned, setMeal1Planned] = useState('');
-  const [meal1Actual, setMeal1Actual] = useState('');
-  const [meal1Status, setMeal1Status] = useState('as_planned');
-  const [meal2Planned, setMeal2Planned] = useState('');
-  const [meal2Actual, setMeal2Actual] = useState('');
-  const [meal2Status, setMeal2Status] = useState('as_planned');
-  const [mealsList, setMealsList] = useState([]);
-  const [logSaving, setLogSaving] = useState(false);
-  const [logMessage, setLogMessage] = useState('');
 
   // Active Assigned Nutrition Plan & Proposed Plan State
   const [assignedPlan, setAssignedPlan] = useState('');
@@ -1164,7 +1129,7 @@ function Dashboard({ language, onGo, t }) {
   const [aiMessages, setAiMessages] = useState([
     {
       role: 'assistant',
-      text: t('dashboard.ai.welcomeMessage', "Hello! I am Coach Malek's AI Assistant. Ask me anything about your custom plan, food substitutions, or daily targets!")
+      text: t('dashboard.ai.welcomeMessage', "Hello! I am Coach Malek&apos;s AI Assistant. Ask me anything about your custom plan, food substitutions, or daily targets!")
     }
   ]);
   const [aiUsage, setAiUsage] = useState({ remaining: 10, dailyLimit: 10 });
@@ -1197,61 +1162,6 @@ function Dashboard({ language, onGo, t }) {
     loadPlanData();
     return () => { active = false; };
   }, [user?.uid]);
-
-  // Load Daily Log for Selected Date
-  useEffect(() => {
-    let active = true;
-    async function loadDailyLog() {
-      if (!db || !user?.uid || !logDate) return;
-      try {
-        const logSnap = await getDoc(doc(db, 'dailyLogs', `${user.uid}_${logDate}`));
-        if (active) {
-          if (logSnap.exists()) {
-            const d = logSnap.data();
-            setWaterIntake(d.waterIntakeLiters ?? 2.0);
-            if (d.totals) {
-              setActualCalories(d.totals.actualCalories ? String(d.totals.actualCalories) : '');
-              setActualProtein(d.totals.actualProtein ? String(d.totals.actualProtein) : '');
-            } else {
-              setActualCalories('');
-              setActualProtein('');
-            }
-            if (Array.isArray(d.meals) && d.meals.length > 0) {
-              setMealsList(d.meals);
-              if (d.meals[0]) {
-                setMeal1Planned(d.meals[0].planned || '');
-                setMeal1Actual(d.meals[0].actual || '');
-                setMeal1Status(d.meals[0].status || 'as_planned');
-              }
-              if (d.meals[1]) {
-                setMeal2Planned(d.meals[1].planned || '');
-                setMeal2Actual(d.meals[1].actual || '');
-                setMeal2Status(d.meals[1].status || 'as_planned');
-              }
-            } else {
-              setMealsList([]);
-            }
-          } else {
-            // Reset to defaults for empty dates
-            setWaterIntake(2.0);
-            setActualCalories('');
-            setActualProtein('');
-            setMeal1Planned('');
-            setMeal1Actual('');
-            setMeal1Status('as_planned');
-            setMeal2Planned('');
-            setMeal2Actual('');
-            setMeal2Status('as_planned');
-            setMealsList([]);
-          }
-        }
-      } catch (err) {
-        console.warn('Error loading daily log:', err);
-      }
-    }
-    loadDailyLog();
-    return () => { active = false; };
-  }, [user?.uid, logDate]);
 
   // Load Progress Charts, Client Transformations, & Daily Weight Logs for Rolling Average
   const [weightLogs, setWeightLogs] = useState([]);
@@ -1301,55 +1211,6 @@ function Dashboard({ language, onGo, t }) {
 
   const savedTargets = { klo: profile?.targetCaloriesMin || 0, khi: profile?.targetCaloriesMax || 0 };
   const isTargetStale = currentTargets && targetsMoved(currentTargets, savedTargets);
-
-  // Handle Save Daily Log
-  async function handleSaveDailyLog(e) {
-    e.preventDefault();
-    if (!db || !user?.uid) return;
-    setLogSaving(true);
-    setLogMessage('');
-    try {
-      const plannedCals = Math.round(((profile?.targetCaloriesMin || 1800) + (profile?.targetCaloriesMax || 2200)) / 2);
-      const plannedProt = Math.round(((profile?.targetProteinMin || 140) + (profile?.targetProteinMax || 180)) / 2);
-      const actCals = Number(actualCalories) || 0;
-      const actProt = Number(actualProtein) || 0;
-      const calAdherence = plannedCals > 0 ? Math.min(100, Math.round((actCals / plannedCals) * 100)) : 100;
-
-      const logDocRef = doc(db, 'dailyLogs', `${user.uid}_${logDate}`);
-      await setDoc(logDocRef, {
-        userId: user.uid,
-        date: logDate,
-        waterIntakeLiters: Number(waterIntake),
-        waterGoalLiters: 3.0,
-        totals: {
-          plannedCalories: plannedCals,
-          actualCalories: actCals,
-          plannedProtein: plannedProt,
-          actualProtein: actProt,
-          adherencePercentage: calAdherence
-        },
-        meals: Array.isArray(mealsList) && mealsList.length > 0
-          ? mealsList.map((m, idx) => {
-              if (idx === 0) return { ...m, planned: meal1Planned, actual: meal1Actual, status: meal1Status };
-              if (idx === 1) return { ...m, planned: meal2Planned, actual: meal2Actual, status: meal2Status };
-              return m;
-            })
-          : [
-              { mealName: t('dashboard.tracking.meal1', 'Meal 1'), planned: meal1Planned, actual: meal1Actual, status: meal1Status },
-              { mealName: t('dashboard.tracking.meal2', 'Meal 2'), planned: meal2Planned, actual: meal2Actual, status: meal2Status }
-            ],
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-
-      setLogMessage(t('dashboard.tracking.saveSuccess', 'Daily log saved successfully!'));
-      window.setTimeout(() => setLogMessage(''), 3000);
-    } catch (err) {
-      console.error('Error saving log:', err);
-      setLogMessage(t('admin.saveError', 'Failed to save daily log.'));
-    } finally {
-      setLogSaving(false);
-    }
-  }
 
   // Handle Submit Proposed Nutrition Plan
   async function handleSubmitProposedPlan(e) {
@@ -1627,7 +1488,7 @@ function Dashboard({ language, onGo, t }) {
                   <h2>{t('dashboard.nutrition.proposeTitle', 'Propose a Meal Plan Variation')}</h2>
                 </div>
                 <form onSubmit={handleSubmitProposedPlan} className="proposal-form">
-                  <p className="admin-hint">{t('dashboard.nutrition.proposeHint', "Would you like to swap certain foods or meal schedules? Enter your proposed plan below for Coach Malek's review.")}</p>
+                  <p className="admin-hint">{t('dashboard.nutrition.proposeHint', "Would you like to swap certain foods or meal schedules? Enter your proposed plan below for Coach Malek&apos;s review.")}</p>
                   <textarea
                     rows={4}
                     value={proposedText}
@@ -1666,7 +1527,7 @@ function Dashboard({ language, onGo, t }) {
                 <div className="panel-title flex-between">
                   <div className="flex-title">
                     <Sparkles size={20} />
-                    <h2>{t('dashboard.ai.chatTitle', "Chat with Coach Malek's AI Assistant")}</h2>
+                    <h2>{t('dashboard.ai.chatTitle', "Chat with Coach Malek&apos;s AI Assistant")}</h2>
                   </div>
                   <span className="quota-badge">
                     {t('dashboard.ai.quotaLabel', 'Daily Quota')}: {aiUsage.remaining} / {aiUsage.dailyLimit} {t('dashboard.ai.left', 'left')}
@@ -2489,17 +2350,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
     }
   }
 
-  if (!isAdmin) {
-    return (
-      <main className="section admin-view">
-        <div className="guard-panel">
-          <Shield size={30} />
-          <h1>{t('admin.title')}</h1>
-          <p>{t('admin.guard')}</p>
-        </div>
-      </main>
-    );
-  }
+  // Guard check moved below hooks
 
   async function uploadFile(file, resourceType, folder) {
     if (!file) return '';
@@ -2876,9 +2727,21 @@ function AdminPanel({ language, onGo, overrides, t }) {
       });
     });
     setNotifications(derived);
-  }, [reservations, adminProposedPlans, clients]);
+  }, [pendingReservations, pendingProposedPlans, newClients, t]);
 
   const unreadNotifications = notifications.filter((n) => !readNotificationIds.includes(n.id));
+
+  if (!isAdmin) {
+    return (
+      <main className="section admin-view">
+        <div className="guard-panel">
+          <Shield size={30} />
+          <h1>{t('admin.title')}</h1>
+          <p>{t('admin.guard')}</p>
+        </div>
+      </main>
+    );
+  }
 
   const navTabs = [
     ['overview', t('admin.nav.overview', 'Overview'), <LayoutDashboard key="ov" size={16} />],
@@ -3358,6 +3221,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
               </select>
             </div>
 
+            {loadingProgress && <p className="admin-hint">{t('admin.loading', 'Loading checkins...')}</p>}
             <div className="client-list">
               {filteredClients.length === 0 ? (
                 <p className="nutrition-copy">{t('admin.noCheckins', 'No clients matching the selected search or filter criteria.')}</p>
@@ -3465,7 +3329,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
                 <UserRound size={20} />
                 <h2>{t('admin.websiteMgmt.aboutTitle', 'About Section Content')}</h2>
               </div>
-              <p className="admin-hint">Update Coach Malek's biography, coaching philosophy, and stats displayed in the About section.</p>
+              <p className="admin-hint">Update Coach Malek&apos;s biography, coaching philosophy, and stats displayed in the About section.</p>
               <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
                 <label>
                   {t('admin.websiteMgmt.aboutText', 'About Main Body')}
@@ -3580,6 +3444,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
               <h2>{t('admin.requestsInbox.title', 'Centralized Requests & Inbox')}</h2>
             </div>
             <p className="admin-hint">{t('admin.requestsInbox.subtitle', 'All actionable client requests requiring your approval.')}</p>
+            {proposedPlanStatus && <p className="form-status" style={{ marginTop: '0.75rem' }}>{proposedPlanStatus}</p>}
 
             {pendingReservations.length === 0 && pendingProposedPlans.length === 0 ? (
               <div className="empty-state-box">

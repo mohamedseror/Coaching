@@ -2,13 +2,9 @@
 > elevate-with-malek@1.0.0 dev
 > vite --host 127.0.0.1
 
-(node:93508) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(node:194065) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 
-  VITE v6.4.3  ready in 1770 ms
+  VITE v6.4.3  ready in 1762 ms
 
   ➜  Local:   http://127.0.0.1:5173/
-12:48:54 PM [vite] (client) hmr update /src/App.jsx
-12:49:08 PM [vite] (client) hmr update /src/App.jsx
-12:50:44 PM [vite] (client) hmr update /src/App.jsx
-12:51:05 PM [vite] (client) hmr update /src/App.jsx
