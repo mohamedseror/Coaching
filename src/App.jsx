@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
+import { basisWeight, calcTargets, targetsMoved, rateBand, project } from './utils/nutritionEngine.js';
 import {
   addDoc,
   askAiCoach,
@@ -66,6 +67,7 @@ import enTranslations from './i18n/en.json';
 import arTranslations from './i18n/ar.json';
 import { PhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
+import { DailyTrackerComponent } from './components/DailyTrackerComponent.jsx';
 
 const formatEgp = (value, language) =>
   new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
@@ -1251,20 +1253,31 @@ function Dashboard({ language, onGo, t }) {
     return () => { active = false; };
   }, [user?.uid, logDate]);
 
-  // Load Progress Charts & Client Transformation Photos
+  // Load Progress Charts, Client Transformations, & Daily Weight Logs for Rolling Average
+  const [weightLogs, setWeightLogs] = useState([]);
   useEffect(() => {
     let active = true;
     async function loadProgressAndTransformations() {
       if (!db || !user?.uid) return;
       setLoadingProgress(true);
       try {
-        const [chartSnap, transSnap] = await Promise.all([
+        const [chartSnap, transSnap, logsSnap] = await Promise.all([
           getDoc(doc(db, 'progressCharts', user.uid)),
-          getDoc(doc(db, 'clientTransformations', user.uid))
+          getDoc(doc(db, 'clientTransformations', user.uid)),
+          getDocs(query(collection(db, 'dailyLogs'), where('userId', '==', user.uid)))
         ]);
         if (active) {
           if (chartSnap.exists()) setChartData(chartSnap.data());
           if (transSnap.exists()) setClientTransformation(transSnap.data());
+
+          if (!logsSnap.empty) {
+            const series = logsSnap.docs
+              .map((d) => d.data())
+              .filter((d) => d.morningWeight && !isNaN(Number(d.morningWeight)))
+              .map((d) => ({ date: d.date, w: Number(d.morningWeight) }))
+              .sort((a, b) => a.date.localeCompare(b.date));
+            setWeightLogs(series);
+          }
         }
       } catch (err) {
         console.warn('Error loading progress data:', err);
@@ -1275,6 +1288,19 @@ function Dashboard({ language, onGo, t }) {
     loadProgressAndTransformations();
     return () => { active = false; };
   }, [user?.uid]);
+
+  const rollingBasisWeight = basisWeight(weightLogs, todayStr);
+  const currentTargets = profile ? calcTargets({
+    sex: profile.gender || 'm',
+    age: profile.age || 25,
+    ht: profile.height || 170,
+    w: rollingBasisWeight || profile.weight || 70,
+    act: profile.activityLevel || 1.375,
+    gw: profile.targetWeight || 70
+  }) : null;
+
+  const savedTargets = { klo: profile?.targetCaloriesMin || 0, khi: profile?.targetCaloriesMax || 0 };
+  const isTargetStale = currentTargets && targetsMoved(currentTargets, savedTargets);
 
   // Handle Save Daily Log
   async function handleSaveDailyLog(e) {
@@ -1684,136 +1710,7 @@ function Dashboard({ language, onGo, t }) {
 
           {/* DAILY TRACKING TAB */}
           {activeTab === 'tracking' && (
-            <div className="dashboard-grid">
-              <section className="tool-panel wide explanatory-card">
-                <div className="panel-title">
-                  <Calendar size={20} className="text-accent" />
-                  <h2>{t('dashboard.tracking.guideTitle', 'Daily Food & Water Tracker')}</h2>
-                </div>
-                <div className="guide-box">
-                  <p><strong>{t('dashboard.tracking.whatIsThisTitle', 'What is this?')}</strong> {t('dashboard.tracking.whatIsThisBody', 'Your daily diary to record water intake, actual calorie/protein consumption, and meal execution status.')}</p>
-                  <p><strong>{t('dashboard.tracking.whyUsefulTitle', 'Why is it useful?')}</strong> {t('dashboard.tracking.whyUsefulBody', 'Tracking adherence keeps you accountable and helps Coach Malek fine-tune your calorie targets during periodic check-ins.')}</p>
-                </div>
-              </section>
-
-              <section className="tool-panel wide">
-                <form onSubmit={handleSaveDailyLog} className="daily-tracker-form">
-                  <div className="tracker-top-bar">
-                    <label className="date-picker-label">
-                      <span>{t('dashboard.tracking.selectDate', 'Log Date')}</span>
-                      <input
-                        type="date"
-                        value={logDate}
-                        onChange={(e) => setLogDate(e.target.value)}
-                        className="date-input"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="tracker-sections-grid">
-                    <div className="tracker-subcard">
-                      <h3><Droplets size={18} /> {t('dashboard.tracking.waterTitle', 'Water Intake')}</h3>
-                      <p className="admin-hint">{t('dashboard.tracking.waterHint', 'Target: 3.0 Liters / day')}</p>
-                      <div className="water-control-row">
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          max="10"
-                          value={waterIntake}
-                          onChange={(e) => setWaterIntake(Number(e.target.value) || 0)}
-                          className="date-input"
-                          style={{ width: '120px' }}
-                        />
-                        <span className="water-val">Liters</span>
-                      </div>
-                    </div>
-
-                    <div className="tracker-subcard">
-                      <h3><Flame size={18} /> {t('dashboard.tracking.macroTotalsTitle', 'Daily Macro Totals')}</h3>
-                      <div className="wizard-form-grid compact-grid">
-                        <label>
-                          {t('dashboard.tracking.actualCalories', 'Actual Calories (kcal)')}
-                          <input
-                            type="number"
-                            value={actualCalories}
-                            onChange={(e) => setActualCalories(e.target.value)}
-                            placeholder={`${profile?.targetCaloriesMin || 1800}-${profile?.targetCaloriesMax || 2200}`}
-                          />
-                        </label>
-                        <label>
-                          {t('dashboard.tracking.actualProtein', 'Actual Protein (g)')}
-                          <input
-                            type="number"
-                            value={actualProtein}
-                            onChange={(e) => setActualProtein(e.target.value)}
-                            placeholder={`${profile?.targetProteinMin || 140}-${profile?.targetProteinMax || 180}`}
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="tracker-meals-box">
-                    <h3><Utensils size={18} /> {t('dashboard.tracking.mealsTitle', 'Meal Adherence')}</h3>
-                    <div className="meals-log-grid">
-                      <div className="meal-log-card">
-                        <strong>{t('dashboard.tracking.meal1', 'Meal 1')}</strong>
-                        <div className="wizard-form-grid compact-grid">
-                          <label>
-                            {t('dashboard.tracking.planned', 'Planned')}
-                            <input type="text" value={meal1Planned} onChange={(e) => setMeal1Planned(e.target.value)} placeholder="e.g. 3 Eggs + 50g Oats" />
-                          </label>
-                          <label>
-                            {t('dashboard.tracking.actual', 'Actual Eaten')}
-                            <input type="text" value={meal1Actual} onChange={(e) => setMeal1Actual(e.target.value)} placeholder="e.g. Same as planned" />
-                          </label>
-                          <label>
-                            {t('dashboard.tracking.status', 'Status')}
-                            <select value={meal1Status} onChange={(e) => setMeal1Status(e.target.value)}>
-                              <option value="as_planned">{t('dashboard.tracking.statusAsPlanned', '100% As Planned')}</option>
-                              <option value="modified">{t('dashboard.tracking.statusModified', 'Modified / Swapped')}</option>
-                              <option value="skipped">{t('dashboard.tracking.statusSkipped', 'Skipped Meal')}</option>
-                            </select>
-                          </label>
-                        </div>
-                      </div>
-
-                      <div className="meal-log-card">
-                        <strong>{t('dashboard.tracking.meal2', 'Meal 2')}</strong>
-                        <div className="wizard-form-grid compact-grid">
-                          <label>
-                            {t('dashboard.tracking.planned', 'Planned')}
-                            <input type="text" value={meal2Planned} onChange={(e) => setMeal2Planned(e.target.value)} placeholder="e.g. 150g Chicken + 150g Rice" />
-                          </label>
-                          <label>
-                            {t('dashboard.tracking.actual', 'Actual Eaten')}
-                            <input type="text" value={meal2Actual} onChange={(e) => setMeal2Actual(e.target.value)} placeholder="e.g. Same as planned" />
-                          </label>
-                          <label>
-                            {t('dashboard.tracking.status', 'Status')}
-                            <select value={meal2Status} onChange={(e) => setMeal2Status(e.target.value)}>
-                              <option value="as_planned">{t('dashboard.tracking.statusAsPlanned', '100% As Planned')}</option>
-                              <option value="modified">{t('dashboard.tracking.statusModified', 'Modified / Swapped')}</option>
-                              <option value="skipped">{t('dashboard.tracking.statusSkipped', 'Skipped Meal')}</option>
-                            </select>
-                          </label>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="wizard-actions">
-                    <span />
-                    <button className="primary-action compact" type="submit" disabled={logSaving}>
-                      <Save size={16} />
-                      {logSaving ? t('admin.uploading', 'Saving...') : t('dashboard.tracking.saveLog', 'Save Daily Log')}
-                    </button>
-                  </div>
-                  {logMessage && <p className="form-status" style={{ marginTop: '0.75rem' }}>{logMessage}</p>}
-                </form>
-              </section>
-            </div>
+            <DailyTrackerComponent db={db} profile={profile} t={t} user={user} />
           )}
 
           {/* PROGRESS & METRICS TAB */}
@@ -1827,6 +1724,38 @@ function Dashboard({ language, onGo, t }) {
                 <div className="guide-box">
                   <p><strong>{t('dashboard.progress.whatIsThisTitle', 'What is this?')}</strong> {t('dashboard.progress.whatIsThisBody', 'Interactive charts and body measurement histories monitored by Coach Malek.')}</p>
                   <p><strong>{t('dashboard.progress.whyUsefulTitle', 'Why is it useful?')}</strong> {t('dashboard.progress.whyUsefulBody', 'Visualizing trend lines confirms weight loss trajectory and body composition improvements over time.')}</p>
+                </div>
+              </section>
+
+              {/* 14-Day Rolling Average Basis Weight Card */}
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <Activity size={20} />
+                  <h2>14-Day Rolling Average Weight (`basisWeight`)</h2>
+                </div>
+                <div className="overview-summary-grid">
+                  <div className="summary-card">
+                    <div className="summary-card-icon"><Target size={20} /></div>
+                    <div className="summary-card-content">
+                      <span className="summary-label">14-Day Rolling Average</span>
+                      <strong>{rollingBasisWeight ? `${rollingBasisWeight.toFixed(1)} kg` : 'Need more morning weigh-ins'}</strong>
+                      <span className="summary-sub">Averages last 14 days to smooth out water weight fluctuations</span>
+                    </div>
+                  </div>
+                  <div className="summary-card">
+                    <div className="summary-card-icon"><Flame size={20} /></div>
+                    <div className="summary-card-content">
+                      <span className="summary-label">Target Recalculation Status</span>
+                      <strong className={`status-badge ${isTargetStale ? 'inactive' : 'active'}`}>
+                        {isTargetStale ? 'Target Adjustment Recommended' : 'Current Target Active'}
+                      </strong>
+                      <span className="summary-sub">
+                        {isTargetStale && currentTargets
+                          ? `Suggested Target: ${currentTargets.klo} - ${currentTargets.khi} kcal (${currentTargets.plo} - ${currentTargets.phi}g Protein)`
+                          : 'Target is aligned with current 14-day basis weight'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </section>
 
