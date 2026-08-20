@@ -220,7 +220,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
 
       <section className="tool-panel wide">
         <form onSubmit={handleSaveLog} className="daily-tracker-form">
-          <div className="tracker-top-bar" style={{ marginBottom: '1.5rem' }}>
+          <div className="tracker-top-bar">
             <label className="date-picker-label">
               <span>{t('dashboard.tracking.selectDate', 'Log Date')}</span>
               <input
@@ -233,7 +233,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
           </div>
 
           {/* Daily Summary Bar */}
-          <div className="overview-summary-grid" style={{ marginBottom: '1.5rem' }}>
+          <div className="overview-summary-grid">
             <div className="summary-card">
               <div className="summary-card-icon"><Flame size={20} /></div>
               <div className="summary-card-content">
@@ -261,17 +261,17 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
           </div>
 
           {isMismatched && (
-            <div className="form-error-banner" style={{ marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#b91c1c', backgroundColor: '#fef2f2', padding: '0.75rem', borderRadius: '8px' }}>
+            <div className="form-error-banner">
               <AlertTriangle size={20} />
               <span>{t('dashboard.tracking.macroWarn', '⚠️ Calories and macros mismatch — please check item label values.')}</span>
             </div>
           )}
 
           {/* Water Tracking Section (250ml/cup semantics) */}
-          <div className="tracker-subcard" style={{ marginBottom: '1.5rem' }}>
+          <div className="tracker-subcard">
             <h3><Droplets size={18} /> {t('dashboard.tracking.waterTitle', 'Water Tracking')}</h3>
             <p className="admin-hint">Target: 12 Cups (3.0 Liters). Tap buttons to add or remove 250ml cups.</p>
-            <div className="water-control-row" style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.75rem' }}>
+            <div className="water-control-row">
               <button
                 type="button"
                 className="switch-button"
@@ -279,7 +279,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
               >
                 - 1 Cup (250ml)
               </button>
-              <strong style={{ fontSize: '1.25rem' }}>{waterCups} Cups ({((waterCups * 250) / 1000).toFixed(2)} L)</strong>
+              <strong className="water-readout">{waterCups} Cups ({((waterCups * 250) / 1000).toFixed(2)} L)</strong>
               <button
                 type="button"
                 className="primary-action compact"
@@ -291,7 +291,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
           </div>
 
           {/* Meal Selections */}
-          <div className="tracker-meals-box" style={{ marginBottom: '1.5rem' }}>
+          <div className="tracker-meals-box">
             <h3><Utensils size={18} /> {t('dashboard.tracking.mealsTitle', 'Reference Meals Selection')}</h3>
             <div className="meals-log-grid">
               {Object.keys(MEALS).map((mealKey) => {
@@ -300,11 +300,10 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
                 return (
                   <div className="meal-log-card" key={mealKey}>
                     <strong>{meal.name}</strong>
-                    <p className="admin-hint" style={{ fontSize: '0.8rem', margin: '0.25rem 0' }}>{meal.note}</p>
+                    <p className="admin-hint">{meal.note}</p>
                     <select
                       value={selectedIdx}
                       onChange={(e) => handleMealChange(mealKey, e.target.value)}
-                      style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--surface-color)', color: 'var(--text-color)' }}
                     >
                       {meal.opts.map((opt, idx) => (
                         <option key={idx} value={idx}>
@@ -319,15 +318,14 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
           </div>
 
           {/* Extras Selection */}
-          <div className="tracker-subcard" style={{ marginBottom: '1.5rem' }}>
+          <div className="tracker-subcard">
             <h3><Plus size={18} /> {t('dashboard.tracking.extrasTitle', 'Extras & Additional Snacks')}</h3>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', margin: '0.75rem 0' }}>
+            <div className="extras-button-grid">
               {EXTRAS.map((extra, idx) => (
                 <button
                   key={idx}
                   type="button"
-                  className="switch-button"
-                  style={{ fontSize: '0.85rem' }}
+                  className="switch-button extra-pick-btn"
                   onClick={() => addExtra(idx)}
                 >
                   + {extra.t} ({extra.k} kcal)
@@ -336,13 +334,13 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
             </div>
 
             {selectedExtras.length > 0 && (
-              <div className="selected-extras-list" style={{ marginTop: '0.75rem' }}>
+              <div className="selected-extras-list">
                 <strong>Added Extras:</strong>
-                <ul style={{ listStyle: 'none', padding: 0, marginTop: '0.5rem' }}>
+                <ul>
                   {selectedExtras.map((extraItem, arrayIdx) => {
                     const opt = typeof extraItem === 'object' ? extraItem : getExtraOption(extraItem, customFoods);
                     return (
-                      <li key={arrayIdx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.4rem 0.75rem', backgroundColor: 'var(--surface-color)', borderRadius: '6px', marginBottom: '0.4rem', border: '1px solid var(--border-color)' }}>
+                      <li key={arrayIdx} className="selected-extra-row">
                         <span>{opt?.t} — {opt?.k} kcal ({opt?.p}g P, {opt?.f || 0}g F, {opt?.c || 0}g C)</span>
                         <button type="button" className="icon-button danger" onClick={() => removeExtra(arrayIdx)}>
                           <Trash2 size={14} />
@@ -356,9 +354,9 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
           </div>
 
           {/* Health & Body Metrics Tracking */}
-          <div className="tracker-subcard" style={{ marginBottom: '1.5rem' }}>
+          <div className="tracker-subcard">
             <h3><Activity size={18} /> Morning Metrics & Health Tracking</h3>
-            <div className="wizard-form-grid compact-grid" style={{ marginTop: '0.75rem' }}>
+            <div className="wizard-form-grid compact-grid">
               <label>
                 Morning Weight (kg)
                 <input
@@ -401,10 +399,10 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
           </div>
 
           {/* Workout & Daily Notes */}
-          <div className="tracker-subcard" style={{ marginBottom: '1.5rem' }}>
+          <div className="tracker-subcard">
             <h3><Dumbbell size={18} /> Workout Execution & Notes</h3>
-            <div style={{ marginTop: '0.75rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', marginBottom: '0.75rem' }}>
+            <div className="notes-field-group">
+              <label className="checkbox-field-label">
                 <input
                   type="checkbox"
                   checked={workoutDone}
@@ -412,7 +410,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
                 />
                 <strong>Workout session completed today</strong>
               </label>
-              <label style={{ display: 'block', marginBottom: '0.75rem' }}>
+              <label>
                 Workout / Technique Notes
                 <textarea
                   rows={2}
@@ -421,7 +419,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
                   placeholder="e.g. Completed Chest & Shoulders, hit 80kg bench press for 8 reps..."
                 />
               </label>
-              <label style={{ display: 'block' }}>
+              <label>
                 General Daily Notes
                 <textarea
                   rows={2}
@@ -440,7 +438,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
               {logSaving ? t('admin.uploading', 'Saving...') : t('dashboard.tracking.saveLog', 'Save Daily Log')}
             </button>
           </div>
-          {logMessage && <p className="form-status" style={{ marginTop: '0.75rem' }}>{logMessage}</p>}
+          {logMessage && <p className="form-status">{logMessage}</p>}
         </form>
       </section>
     </div>
