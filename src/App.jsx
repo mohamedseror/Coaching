@@ -2297,6 +2297,11 @@ function ClientPhotoEditor({ clients, form, live, onChange, onClear, onClientCha
 
 function AdminPanel({ language, onGo, overrides, t }) {
   const { isAdmin } = useAuth();
+  const [adminTab, setAdminTab] = useState('overview');
+  const [websiteTab, setWebsiteTab] = useState('home');
+  const [selectedClientId, setSelectedClientId] = useState(null);
+  const [clientDetailTab, setClientDetailTab] = useState('overview');
+
   const [clients, setClients] = useState([]);
   const [reservations, setReservations] = useState([]);
   const [expandedClient, setExpandedClient] = useState(null);
@@ -2800,6 +2805,91 @@ function AdminPanel({ language, onGo, overrides, t }) {
     setClients((current) => current.filter((item) => item.id !== client.id));
   }
 
+  const [clientSearchTerm, setClientSearchTerm] = useState('');
+  const [clientStatusFilter, setClientStatusFilter] = useState('all');
+  const [clientPackageFilter, setClientPackageFilter] = useState('all');
+
+  const pendingReservations = reservations.filter((r) => r.status === 'pending');
+  const pendingProposedPlans = adminProposedPlans.filter((p) => p.status === 'pending');
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  const newClients = clients.filter((c) => c.createdAt?.seconds && new Date(c.createdAt.seconds * 1000) > thirtyDaysAgo);
+  const activeClients = clients.filter((c) => c.subscriptionStatus === 'active');
+  const expiredClients = clients.filter((c) => c.subscriptionStatus === 'paused' || c.subscriptionStatus === 'expired');
+
+  const filteredClients = clients.filter((client) => {
+    const nameEmail = `${client.displayName || ''} ${client.email || ''}`.toLowerCase();
+    const matchesSearch = !clientSearchTerm || nameEmail.includes(clientSearchTerm.toLowerCase().trim());
+    const matchesStatus = clientStatusFilter === 'all' || (client.subscriptionStatus || 'pending') === clientStatusFilter;
+    const matchesPackage = clientPackageFilter === 'all' || client.packageId === clientPackageFilter;
+    return matchesSearch && matchesStatus && matchesPackage;
+  });
+
+  const [notifications, setNotifications] = useState([]);
+  const [readNotificationIds, setReadNotificationIds] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('elevate-admin-read-notifs') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('elevate-admin-read-notifs', JSON.stringify(readNotificationIds));
+    } catch (e) {
+      console.warn('Could not save read notification state', e);
+    }
+  }, [readNotificationIds]);
+
+  // Derived Admin Notifications from real-time state events
+  useEffect(() => {
+    const derived = [];
+    pendingReservations.forEach((res) => {
+      derived.push({
+        id: `res-${res.id}`,
+        type: 'reservation',
+        title: `${t('admin.requestsInbox.types.reservation', 'Package Reservation')}: ${res.name || 'Client'}`,
+        body: `${res.packageId?.toUpperCase()} package requested via ${res.paymentMethod?.toUpperCase()}`,
+        time: res.createdAt?.seconds ? new Date(res.createdAt.seconds * 1000).toLocaleString() : 'Recently',
+        targetTab: 'subscriptions'
+      });
+    });
+    pendingProposedPlans.forEach((plan) => {
+      derived.push({
+        id: `plan-${plan.id}`,
+        type: 'proposed_plan',
+        title: `${t('admin.requestsInbox.types.proposed_plan', 'Meal Plan Request')}: ${plan.userName || 'Client'}`,
+        body: plan.body ? `${plan.body.substring(0, 70)}...` : 'Proposed meal modifications',
+        time: plan.createdAt?.seconds ? new Date(plan.createdAt.seconds * 1000).toLocaleString() : 'Recently',
+        targetTab: 'requests'
+      });
+    });
+    newClients.forEach((client) => {
+      derived.push({
+        id: `client-${client.id}`,
+        type: 'new_client',
+        title: `New Client Registration: ${client.displayName || client.email}`,
+        body: `Registered with status ${client.subscriptionStatus || 'pending'}`,
+        time: client.createdAt?.seconds ? new Date(client.createdAt.seconds * 1000).toLocaleString() : 'Recently',
+        targetTab: 'clients'
+      });
+    });
+    setNotifications(derived);
+  }, [reservations, adminProposedPlans, clients]);
+
+  const unreadNotifications = notifications.filter((n) => !readNotificationIds.includes(n.id));
+
+  const navTabs = [
+    ['overview', t('admin.nav.overview', 'Overview'), <LayoutDashboard key="ov" size={16} />],
+    ['website', t('admin.nav.website', 'Website Management'), <Globe2 key="web" size={16} />],
+    ['clients', t('admin.nav.clients', 'Client Management'), <UserRound key="cl" size={16} />],
+    ['subscriptions', t('admin.nav.subscriptions', 'Subscriptions & Payments'), <CircleDollarSign key="sub" size={16} />],
+    ['requests', t('admin.nav.requests', 'Requests / Inbox'), <Send key="req" size={16} />],
+    ['videos', t('admin.nav.videos', 'Workout Videos'), <Video key="vid" size={16} />],
+    ['notifications', t('admin.nav.notifications', 'Notifications'), <Sparkles key="notif" size={16} />]
+  ];
+
   return (
     <main className="section admin-view">
       <button className="back-link" type="button" onClick={() => onGo('home')}>
@@ -2809,414 +2899,869 @@ function AdminPanel({ language, onGo, overrides, t }) {
       <div className="dashboard-heading">
         <div>
           <p className="eyebrow">Elevate with Malek</p>
-          <h1>{t('admin.title')}</h1>
-          <p>{t('admin.subtitle')}</p>
+          <h1>{t('admin.title', 'Admin Control Center')}</h1>
+          <p>{t('admin.subtitle', 'Complete management and oversight for clients, content, subscriptions, and AI coaching.')}</p>
         </div>
         <span className="subscription-pill active">{language.toUpperCase()}</span>
       </div>
 
-      <div className="admin-grid">
-        <section className="tool-panel">
-          <div className="panel-title">
-            <UserRound size={20} />
-            <h2>{t('admin.clients')}</h2>
-          </div>
-          <div className="client-list">
-            {clients.map((client) => (
-              <article key={client.id} className="client-row-wrap">
-                <div className="client-row">
-                  <div>
-                    <strong>{client.displayName || t('admin.unknownClient')}</strong>
-                    <span>
-                      {t(`admin.status.${client.subscriptionStatus || 'pending'}`, client.subscriptionStatus || 'pending')}
-                      {client.packageId ? ` · ${getPackageText(t, client.packageId, overrides, language).name}` : ''}
-                    </span>
-                  </div>
-                  <div className="reservation-actions">
-                    <button className="icon-button" type="button" onClick={() => toggleClientProgress(client)} title={t('admin.viewCheckins')}>
-                      <BarChart3 size={16} />
-                    </button>
-                    {client.subscriptionStatus !== 'active' && (
-                      <button type="button" onClick={() => activateClient(client)} title={t('admin.activate')}>
-                        <Check size={16} />
-                      </button>
-                    )}
-                    {client.subscriptionStatus === 'active' && (
-                      <button className="icon-button" type="button" onClick={() => pauseClient(client)} title={t('admin.pause')}>
-                        <Lock size={16} />
-                      </button>
-                    )}
-                    <button className="icon-button danger" type="button" onClick={() => removeClient(client)} title={t('admin.remove')}>
-                      <X size={16} />
-                    </button>
-                  </div>
-                </div>
-                {expandedClient === client.id && (
-                  <div className="client-progress-list">
-                    {loadingProgress && !clientProgress[client.id] ? (
-                      <p className="nutrition-copy">{t('admin.loading')}</p>
-                    ) : !clientProgress[client.id] || clientProgress[client.id].length === 0 ? (
-                      <p className="nutrition-copy">{t('admin.noCheckins')}</p>
-                    ) : (
-                      clientProgress[client.id].map((entry) => (
-                        <div className="progress-entry" key={entry.id}>
-                          <span className="progress-summary">{formatProgressSummary(entry, t, language)}</span>
-                          {(entry.note || entry.reflection) && <p className="progress-note">{entry.note || entry.reflection}</p>}
-                          <span>
-                            {t('admin.weightLabel')}: {entry.weight || '—'} · {t('admin.energyLabel')}: {entry.energy || '—'}/10
-                          </span>
-                          {entry.reflection && <p>{entry.reflection}</p>}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-        </section>
+      <nav className="dashboard-tabs-bar admin-nav-bar" aria-label="Admin Sections">
+        {navTabs.map(([key, label, icon]) => (
+          <button
+            key={key}
+            type="button"
+            className={`tab-btn ${adminTab === key ? 'active' : ''}`}
+            onClick={() => setAdminTab(key)}
+          >
+            {icon}
+            <span>{label}</span>
+            {key === 'requests' && (pendingReservations.length + pendingProposedPlans.length > 0) && (
+              <span className="nav-badge">{pendingReservations.length + pendingProposedPlans.length}</span>
+            )}
+          </button>
+        ))}
+      </nav>
 
-        <section className="tool-panel wide">
-          <div className="panel-title">
-            <CircleDollarSign size={20} />
-            <h2>{t('admin.reservations')}</h2>
-          </div>
-          {reservations.length === 0 ? (
-            <p className="nutrition-copy">{t('admin.noReservations')}</p>
-          ) : (
-            <div className="client-list">
-              {reservations.map((reservation) => (
-                <ReservationRow key={reservation.id} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
-              ))}
+      {adminTab === 'overview' && (
+        <div className="dashboard-grid">
+          <div className="overview-summary-grid">
+            <div className="summary-card">
+              <div className="summary-card-icon"><UserRound size={20} /></div>
+              <div className="summary-card-content">
+                <span className="summary-label">{t('admin.overview.totalClients', 'Total Clients')}</span>
+                <strong>{clients.length}</strong>
+                <span className="summary-sub">{newClients.length} {t('admin.overview.newClients', 'New in last 30d')}</span>
+              </div>
             </div>
-          )}
-        </section>
 
-        <section className="tool-panel wide">
-          <div className="panel-title">
-            <ImageUp size={20} />
-            <h2>{t('admin.clientPhotos', 'Client before/after photos')}</h2>
-          </div>
-          <p className="admin-hint">{t('admin.clientPhotosHint', 'Upload one private before/after pair for a selected client. Only that client and admin accounts can see it in the app.')}</p>
-          <ClientPhotoEditor
-            clients={clients}
-            form={clientPhotoForm}
-            live={clientPhotoLive}
-            t={t}
-            uploading={Boolean(uploadingTasks.clientPhotos)}
-            onClientChange={loadClientPhotos}
-            onChange={(patch) => setClientPhotoForm((current) => ({ ...current, ...patch }))}
-            onSave={saveClientPhotos}
-            onClear={clearClientPhotos}
-          />
-          {clientPhotoStatus && <p className="form-status client-photo-status">{clientPhotoStatus}</p>}
-        </section>
+            <div className="summary-card">
+              <div className="summary-card-icon"><CircleDollarSign size={20} /></div>
+              <div className="summary-card-content">
+                <span className="summary-label">{t('admin.overview.pendingApprovals', 'Pending Approvals')}</span>
+                <strong>{pendingReservations.length}</strong>
+                <span className="summary-sub">{t('admin.overview.recentPurchases', 'Awaiting payment verification')}</span>
+              </div>
+            </div>
 
-        <section className="tool-panel wide">
-          <div className="panel-title">
-            <ImageUp size={20} />
-            <h2>{t('admin.gallery')}</h2>
+            <div className="summary-card">
+              <div className="summary-card-icon"><Apple size={20} /></div>
+              <div className="summary-card-content">
+                <span className="summary-label">{t('admin.overview.pendingRequests', 'Pending Plan Proposals')}</span>
+                <strong>{pendingProposedPlans.length}</strong>
+                <span className="summary-sub">{t('admin.overview.recentPlanRequests', 'Requires meal plan review')}</span>
+              </div>
+            </div>
+
+            <div className="summary-card">
+              <div className="summary-card-icon"><Shield size={20} /></div>
+              <div className="summary-card-content">
+                <span className="summary-label">{t('admin.overview.activeSubscriptions', 'Active Subscriptions')}</span>
+                <strong>{activeClients.length}</strong>
+                <span className="summary-sub">{expiredClients.length} {t('admin.overview.expiredSubscriptions', 'Expired / Paused')}</span>
+              </div>
+            </div>
           </div>
-          <p className="admin-hint">{t('admin.galleryHint')}</p>
-          <div className="result-slots">
-            {['result1', 'result2', 'result3'].map((slotId, index) => (
-              <ResultSlotEditor
-                key={slotId}
-                slotId={slotId}
-                index={index}
-                live={liveResults[index]}
-                form={resultForms[slotId]}
-                t={t}
-                uploading={Boolean(uploadingTasks[slotId])}
-                onChange={(patch) => setResultForms((current) => ({ ...current, [slotId]: { ...current[slotId], ...patch } }))}
-                onSave={() => saveResultSlot(slotId)}
-                onClear={() => clearResultSlot(slotId)}
+
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <Info size={20} className="text-accent" />
+              <h2>{t('admin.overview.attentionTitle', 'What needs your attention right now?')}</h2>
+            </div>
+            {pendingReservations.length === 0 && pendingProposedPlans.length === 0 ? (
+              <div className="empty-state-box">
+                <Check size={32} />
+                <p>{t('admin.overview.noAlerts', 'All caught up! No urgent pending actions requiring your attention.')}</p>
+              </div>
+            ) : (
+              <div className="urgent-alerts-list">
+                {pendingReservations.map((res) => (
+                  <div key={res.id} className="urgent-alert-item">
+                    <div className="alert-badge reservation"><CircleDollarSign size={16} /></div>
+                    <div className="alert-details">
+                      <strong>New Package Reservation: {res.name || t('admin.unknownClient')}</strong>
+                      <p>{res.packageId?.toUpperCase()} · Payment via {res.paymentMethod?.toUpperCase()}</p>
+                    </div>
+                    <button type="button" className="primary-action compact" onClick={() => setAdminTab('subscriptions')}>
+                      Review Reservation
+                    </button>
+                  </div>
+                ))}
+                {pendingProposedPlans.map((plan) => (
+                  <div key={plan.id} className="urgent-alert-item">
+                    <div className="alert-badge plan"><Apple size={16} /></div>
+                    <div className="alert-details">
+                      <strong>Meal Plan Variation Request: {plan.userName || 'Client'}</strong>
+                      <p>{plan.body ? `${plan.body.substring(0, 80)}...` : 'Proposed meal changes'}</p>
+                    </div>
+                    <button type="button" className="primary-action compact" onClick={() => setAdminTab('requests')}>
+                      Review Proposal
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {adminTab === 'clients' && selectedClientId && (
+        <div className="dashboard-grid">
+          <button
+            type="button"
+            className="back-link"
+            onClick={() => setSelectedClientId(null)}
+          >
+            <ArrowLeft size={16} /> {t('admin.clientMgmt.title', 'Back to Client Directory')}
+          </button>
+
+          {(() => {
+            const clientObj = clients.find((c) => c.id === selectedClientId) || { id: selectedClientId, displayName: 'Client' };
+            return (
+              <div className="client-detail-container">
+                <div className="dashboard-heading">
+                  <div>
+                    <p className="eyebrow">{clientObj.email || 'Client File'}</p>
+                    <h1>{clientObj.displayName || t('admin.unknownClient')}</h1>
+                  </div>
+                  <span className={`subscription-pill ${clientObj.subscriptionStatus === 'active' ? 'active' : ''}`}>
+                    {t(`admin.status.${clientObj.subscriptionStatus || 'pending'}`)}
+                  </span>
+                </div>
+
+                <nav className="dashboard-tabs-bar sub-tabs-bar" aria-label="Client Detail Sections">
+                  {[
+                    ['overview', t('admin.clientMgmt.detailTabs.overview', 'Overview')],
+                    ['profile', t('admin.clientMgmt.detailTabs.profile', 'Profile & Assessment')],
+                    ['nutrition', t('admin.clientMgmt.detailTabs.nutrition', 'Nutrition Plan')],
+                    ['dailyTracking', t('admin.clientMgmt.detailTabs.dailyTracking', 'Daily Tracking')],
+                    ['progress', t('admin.clientMgmt.detailTabs.progress', 'Progress & Analytics')],
+                    ['beforeAfter', t('admin.clientMgmt.detailTabs.beforeAfter', 'Before & After')],
+                    ['workout', t('admin.clientMgmt.detailTabs.workout', 'Workout')],
+                    ['aiCoach', t('admin.clientMgmt.detailTabs.aiCoach', 'AI Coach Settings')]
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`tab-btn ${clientDetailTab === key ? 'active' : ''}`}
+                      onClick={() => setClientDetailTab(key)}
+                    >
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </nav>
+
+                {clientDetailTab === 'overview' && (
+                  <section className="tool-panel wide">
+                    <div className="panel-title">
+                      <UserRound size={20} />
+                      <h2>Client Summary</h2>
+                    </div>
+                    <div className="overview-summary-grid">
+                      <div className="summary-card">
+                        <span className="summary-label">Name & Email</span>
+                        <strong>{clientObj.displayName}</strong>
+                        <span className="summary-sub">{clientObj.email}</span>
+                      </div>
+                      <div className="summary-card">
+                        <span className="summary-label">Current Package</span>
+                        <strong>{clientObj.packageId ? clientObj.packageId.toUpperCase() : 'MOMENTUM'}</strong>
+                        <span className="summary-sub">Status: {clientObj.subscriptionStatus || 'pending'}</span>
+                      </div>
+                      <div className="summary-card">
+                        <span className="summary-label">Target Calories</span>
+                        <strong>{clientObj.targetCaloriesMin || 1800} - {clientObj.targetCaloriesMax || 2200} kcal</strong>
+                        <span className="summary-sub">Protein: {clientObj.targetProteinMin || 140} - {clientObj.targetProteinMax || 180}g</span>
+                      </div>
+                    </div>
+                  </section>
+                )}
+
+                {clientDetailTab === 'profile' && (
+                  <section className="tool-panel wide">
+                    <div className="panel-title">
+                      <UserRound size={20} />
+                      <h2>{t('admin.clientMgmt.detailTabs.profile', 'Profile & Assessment')}</h2>
+                    </div>
+                    <form
+                      className="admin-form"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!db || !selectedClientId) return;
+                        const fd = new FormData(e.target);
+                        const updates = {
+                          displayName: fd.get('displayName'),
+                          age: Number(fd.get('age')),
+                          gender: fd.get('gender'),
+                          height: Number(fd.get('height')),
+                          weight: Number(fd.get('weight')),
+                          targetWeight: Number(fd.get('targetWeight')),
+                          mainGoal: fd.get('mainGoal'),
+                          updatedAt: serverTimestamp()
+                        };
+                        await setDoc(doc(db, 'users', selectedClientId), updates, { merge: true });
+                        setClients((prev) => prev.map((c) => (c.id === selectedClientId ? { ...c, ...updates } : c)));
+                        setStatus(t('admin.saved'));
+                      }}
+                    >
+                      <label>
+                        Client Name
+                        <input name="displayName" defaultValue={clientObj.displayName || ''} required />
+                      </label>
+                      <label>
+                        Age
+                        <input name="age" type="number" defaultValue={clientObj.age || 25} />
+                      </label>
+                      <label>
+                        Gender
+                        <select name="gender" defaultValue={clientObj.gender || 'm'}>
+                          <option value="m">Male</option>
+                          <option value="f">Female</option>
+                        </select>
+                      </label>
+                      <label>
+                        Height (cm)
+                        <input name="height" type="number" defaultValue={clientObj.height || 170} />
+                      </label>
+                      <label>
+                        Weight (kg)
+                        <input name="weight" type="number" defaultValue={clientObj.weight || 70} />
+                      </label>
+                      <label>
+                        Target Weight (kg)
+                        <input name="targetWeight" type="number" defaultValue={clientObj.targetWeight || 70} />
+                      </label>
+                      <label>
+                        Main Goal
+                        <select name="mainGoal" defaultValue={clientObj.mainGoal || 'lose_fat'}>
+                          <option value="lose_fat">Lose Fat</option>
+                          <option value="maintain">Maintain</option>
+                          <option value="build_muscle">Build Muscle</option>
+                        </select>
+                      </label>
+                      <button className="primary-action compact" type="submit">
+                        <Save size={18} /> {t('admin.save')}
+                      </button>
+                    </form>
+                  </section>
+                )}
+
+                {clientDetailTab === 'nutrition' && (
+                  <section className="tool-panel wide">
+                    <div className="panel-title">
+                      <Apple size={20} />
+                      <h2>{t('admin.clientMgmt.detailTabs.nutrition', 'Nutrition Plan')}</h2>
+                    </div>
+                    <form className="admin-form" onSubmit={saveNutritionPlan}>
+                      <textarea
+                        placeholder={t('admin.nutritionPlaceholder')}
+                        value={nutritionForm.body}
+                        onChange={(event) => setNutritionForm({ clientId: selectedClientId, body: event.target.value })}
+                        rows={8}
+                      />
+                      <div className="result-slot-actions">
+                        <button className="primary-action compact" type="submit">
+                          <Save size={18} /> {t('admin.save')}
+                        </button>
+                        <button className="icon-button danger" type="button" onClick={clearNutritionPlan} title={t('admin.clearPlan')}>
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                      {nutritionStatus && <p className="form-status">{nutritionStatus}</p>}
+                    </form>
+                  </section>
+                )}
+
+                {clientDetailTab === 'dailyTracking' && (
+                  <DailyTrackerComponent db={db} profile={clientObj} t={t} user={{ uid: selectedClientId }} />
+                )}
+
+                {clientDetailTab === 'progress' && (
+                  <section className="tool-panel wide">
+                    <div className="panel-title">
+                      <BarChart3 size={20} />
+                      <h2>{t('admin.chart')}</h2>
+                    </div>
+                    <form className="admin-form" onSubmit={saveChart}>
+                      <label>
+                        {t('admin.chartLabel')}
+                        <input value={chartForm.title} onChange={(event) => setChartForm({ ...chartForm, title: event.target.value })} />
+                      </label>
+                      <div className="metric-preset-bar">
+                        {metricPresets.map((preset) => (
+                          <button type="button" key={preset.id} onClick={() => addChartMetric(preset.id)} style={{ '--metric-color': preset.color }}>
+                            <Plus size={14} />
+                            {t(preset.labelKey)}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="metric-editor-list">
+                        {chartForm.metrics.map((metric, metricIndex) => (
+                          <article className="metric-editor" key={metric.id || metricIndex} style={{ '--metric-color': metric.color }}>
+                            <div className="metric-editor-head">
+                              <strong>{metric.label || t('admin.chartMetric')}</strong>
+                              <button className="icon-button danger" type="button" onClick={() => removeChartMetric(metricIndex)} title={t('admin.removeMetric')}>
+                                <X size={16} />
+                              </button>
+                            </div>
+                            <div className="metric-editor-fields">
+                              <label>
+                                {t('admin.chartMetric')}
+                                <input value={metric.label} onChange={(event) => updateChartMetric(metricIndex, { label: event.target.value })} />
+                              </label>
+                              <label>
+                                {t('admin.chartUnit')}
+                                <input value={metric.unit} onChange={(event) => updateChartMetric(metricIndex, { unit: event.target.value })} />
+                              </label>
+                              <label>
+                                {t('admin.chartGoal')}
+                                <input type="number" inputMode="decimal" value={metric.goal} onChange={(event) => updateChartMetric(metricIndex, { goal: event.target.value })} />
+                              </label>
+                            </div>
+                            <div className="chart-points">
+                              {metric.points.map((point, pointIndex) => (
+                                <div className="chart-point-row" key={pointIndex}>
+                                  <span className="chart-point-index">{pointIndex + 1}</span>
+                                  <input
+                                    aria-label={t('admin.chartDate')}
+                                    placeholder={t('admin.chartDate')}
+                                    value={point.date}
+                                    onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'date', event.target.value)}
+                                  />
+                                  <input
+                                    aria-label={t('admin.chartValue')}
+                                    placeholder={t('admin.chartValue')}
+                                    inputMode="decimal"
+                                    type="number"
+                                    value={point.value}
+                                    onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'value', event.target.value)}
+                                  />
+                                  <input
+                                    aria-label={t('admin.chartNote')}
+                                    placeholder={t('admin.chartNote')}
+                                    value={point.note || ''}
+                                    onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'note', event.target.value)}
+                                  />
+                                  <button className="icon-button danger" type="button" onClick={() => removeChartPoint(metricIndex, pointIndex)}>
+                                    <X size={16} />
+                                  </button>
+                                </div>
+                              ))}
+                              <button className="switch-button" type="button" onClick={() => addChartPoint(metricIndex)}>
+                                <Plus size={16} />
+                                {t('admin.chartAddPoint')}
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                      <ProgressChart chart={{ title: chartForm.title, metrics: chartForm.metrics }} language={language} t={t} />
+                      <button className="primary-action compact" type="submit" disabled={chartSaving}>
+                        <Save size={18} />
+                        {chartSaving ? t('admin.chartSaving', 'Saving...') : t('admin.save')}
+                      </button>
+                      {chartStatus && <p className="form-status">{chartStatus}</p>}
+                    </form>
+                  </section>
+                )}
+
+                {clientDetailTab === 'beforeAfter' && (
+                  <section className="tool-panel wide">
+                    <div className="panel-title">
+                      <ImageUp size={20} />
+                      <h2>{t('admin.clientPhotos', 'Client before/after photos')}</h2>
+                    </div>
+                    <ClientPhotoEditor
+                      clients={clients}
+                      form={clientPhotoForm}
+                      live={clientPhotoLive}
+                      t={t}
+                      uploading={Boolean(uploadingTasks.clientPhotos)}
+                      onClientChange={loadClientPhotos}
+                      onChange={(patch) => setClientPhotoForm((current) => ({ ...current, ...patch }))}
+                      onSave={saveClientPhotos}
+                      onClear={clearClientPhotos}
+                    />
+                    {clientPhotoStatus && <p className="form-status">{clientPhotoStatus}</p>}
+                  </section>
+                )}
+
+                {clientDetailTab === 'aiCoach' && (
+                  <section className="tool-panel wide">
+                    <div className="panel-title">
+                      <Sparkles size={20} />
+                      <h2>{t('admin.aiAdmin.title', 'AI Nutrition Coach Management')}</h2>
+                    </div>
+                    <p className="admin-hint">{t('admin.aiAdmin.subtitle', 'Configure daily question limits and monitor client AI interactions.')}</p>
+                    <form
+                      className="admin-form"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!db || !selectedClientId) return;
+                        const fd = new FormData(e.target);
+                        const limitVal = Number(fd.get('dailyLimit')) || 10;
+                        await setDoc(doc(db, 'aiUsage', selectedClientId), { dailyLimit: limitVal, updatedAt: serverTimestamp() }, { merge: true });
+                        setStatus(t('admin.saved'));
+                      }}
+                    >
+                      <label>
+                        {t('admin.aiAdmin.setDailyLimit', 'Daily Question Limit')}
+                        <input name="dailyLimit" type="number" defaultValue={10} min={1} max={100} />
+                      </label>
+                      <button className="primary-action compact" type="submit">
+                        <Save size={18} /> {t('admin.aiAdmin.saveLimit', 'Update Limit')}
+                      </button>
+                    </form>
+                  </section>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {adminTab === 'clients' && !selectedClientId && (
+        <div className="dashboard-grid">
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <UserRound size={20} />
+              <h2>{t('admin.clientMgmt.title', 'Client Directory')}</h2>
+            </div>
+            <div className="client-search-filter-bar">
+              <input
+                type="text"
+                value={clientSearchTerm}
+                onChange={(e) => setClientSearchTerm(e.target.value)}
+                placeholder={t('admin.clientMgmt.searchPlaceholder', 'Search by client name or email...')}
+                className="client-search-input"
               />
-            ))}
-          </div>
-        </section>
-
-        <section className="tool-panel">
-          <div className="panel-title">
-            <Dumbbell size={20} />
-            <h2>{t('admin.videos')}</h2>
-          </div>
-          <p className="admin-hint">{t('admin.videosHint')}</p>
-          <form className="admin-form" onSubmit={saveVideo}>
-            <label>
-              {t('admin.videoTitle')}
-              <input value={videoForm.title} onChange={(event) => setVideoForm({ ...videoForm, title: event.target.value })} />
-            </label>
-            <label>
-              {t('admin.category')}
-              <input placeholder={t('admin.categoryPlaceholder')} value={videoForm.category} onChange={(event) => setVideoForm({ ...videoForm, category: event.target.value })} />
-            </label>
-            <label>
-              {t('admin.duration')}
-              <input placeholder={t('admin.durationPlaceholder')} value={videoForm.duration} onChange={(event) => setVideoForm({ ...videoForm, duration: event.target.value })} />
-            </label>
-            <label>
-              {t('admin.package')}
-              <select value={videoForm.packageId} onChange={(event) => setVideoForm({ ...videoForm, packageId: event.target.value })}>
+              <select
+                value={clientStatusFilter}
+                onChange={(e) => setClientStatusFilter(e.target.value)}
+                className="filter-select"
+              >
+                <option value="all">{t('admin.clientMgmt.allStatuses', 'All Statuses')}</option>
+                <option value="active">{t('admin.status.active', 'Active')}</option>
+                <option value="pending">{t('admin.status.pending', 'Pending')}</option>
+                <option value="paused">{t('admin.status.paused', 'Paused')}</option>
+              </select>
+              <select
+                value={clientPackageFilter}
+                onChange={(e) => setClientPackageFilter(e.target.value)}
+                className="filter-select"
+              >
+                <option value="all">{t('admin.clientMgmt.allPackages', 'All Packages')}</option>
                 {packages.map((pkg) => (
                   <option key={pkg.id} value={pkg.id}>
                     {getPackageText(t, pkg.id, overrides, language).name}
                   </option>
                 ))}
               </select>
-            </label>
-            <label>
-              {t('admin.videoFile')}
-              <input type="file" accept="video/*" onChange={(event) => setVideoForm({ ...videoForm, file: event.target.files?.[0] })} />
-            </label>
-            <button className="primary-action compact" type="submit" disabled={Boolean(uploadingTasks.video)}>
-              <Upload size={18} />
-              {uploadingTasks.video ? t('admin.uploading') : t('admin.save')}
-            </button>
-          </form>
-          {adminVideos.length > 0 && (
-            <div className="client-list admin-video-list">
-              {adminVideos.map((video) => (
-                <article key={video.id} className="client-row">
-                  <div>
-                    <strong>{video.title}</strong>
-                    <span>
-                      {video.category} · {video.duration} · {getPackageText(t, video.packageId, overrides, language).name}
-                    </span>
-                  </div>
-                  <button className="icon-button danger" type="button" onClick={() => deleteVideo(video)} title={t('admin.deleteVideo')}>
-                    <Trash2 size={16} />
-                  </button>
-                </article>
-              ))}
             </div>
-          )}
-        </section>
 
-        <section className="tool-panel wide">
-          <div className="panel-title">
-            <Flame size={20} />
-            <h2>{t('admin.proposedPlans', 'Proposed Nutrition Plans Review')}</h2>
-          </div>
-          <p className="admin-hint">Review AI/Coach proposed nutrition plans. Edit details if needed and tap Approve & Activate to make it official for the client.</p>
-          {adminProposedPlans.length === 0 ? (
-            <p className="nutrition-copy">{t('dashboard.noProposedPlans', 'No proposed plans pending review.')}</p>
-          ) : (
-            <div className="proposed-plans-admin-list">
-              {adminProposedPlans.map((plan) => {
-                const clientObj = clients.find((c) => c.id === plan.userId);
-                return (
-                  <div key={plan.id} className="proposed-plan-admin-card">
-                    <div className="proposed-plan-head">
-                      <strong>{clientObj?.displayName || clientObj?.email || plan.clientName || 'Client Plan'}</strong>
-                      <span className={`subscription-pill ${plan.status === 'approved' ? 'active' : ''}`}>
-                        {plan.status || 'pending_review'}
-                      </span>
+            <div className="client-list">
+              {filteredClients.length === 0 ? (
+                <p className="nutrition-copy">{t('admin.noCheckins', 'No clients matching the selected search or filter criteria.')}</p>
+              ) : (
+                filteredClients.map((client) => (
+                  <article key={client.id} className="client-row-wrap">
+                    <div className="client-row">
+                      <div>
+                        <strong>{client.displayName || t('admin.unknownClient')}</strong>
+                        <p className="client-email-sub">{client.email || 'No email registered'}</p>
+                        <span>
+                          {t(`admin.status.${client.subscriptionStatus || 'pending'}`, client.subscriptionStatus || 'pending')}
+                          {client.packageId ? ` · ${getPackageText(t, client.packageId, overrides, language).name}` : ''}
+                        </span>
+                      </div>
+                      <div className="reservation-actions">
+                        <button
+                          className="primary-action compact"
+                          type="button"
+                          onClick={() => {
+                            setSelectedClientId(client.id);
+                            loadClientPlan(client.id);
+                            loadClientChart(client.id);
+                            loadClientPhotos(client.id);
+                          }}
+                        >
+                          <UserRound size={16} /> {t('admin.clientMgmt.openClient', 'Open Client File')}
+                        </button>
+                        <button className="icon-button" type="button" onClick={() => toggleClientProgress(client)} title={t('admin.viewCheckins')}>
+                          <BarChart3 size={16} />
+                        </button>
+                        {client.subscriptionStatus !== 'active' && (
+                          <button type="button" onClick={() => activateClient(client)} title={t('admin.activate')}>
+                            <Check size={16} />
+                          </button>
+                        )}
+                        {client.subscriptionStatus === 'active' && (
+                          <button className="icon-button" type="button" onClick={() => pauseClient(client)} title={t('admin.pause')}>
+                            <Lock size={16} />
+                          </button>
+                        )}
+                        <button className="icon-button danger" type="button" onClick={() => removeClient(client)} title={t('admin.remove')}>
+                          <X size={16} />
+                        </button>
+                      </div>
                     </div>
-                    <textarea
-                      rows={4}
-                      value={plan.proposedBody || plan.body || ''}
-                      onChange={(e) => updateProposedPlanBody(plan.id, e.target.value)}
-                    />
+                  </article>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {adminTab === 'website' && (
+        <div className="dashboard-grid">
+          <nav className="dashboard-tabs-bar sub-tabs-bar" aria-label="Website Management Sections">
+            {[
+              ['home', t('admin.websiteMgmt.tabs.home', 'Home Section')],
+              ['about', t('admin.websiteMgmt.tabs.about', 'About Section')],
+              ['packages', t('admin.websiteMgmt.tabs.packages', 'Packages & Pricing')],
+              ['transformations', t('admin.websiteMgmt.tabs.transformations', 'Transformations Gallery')]
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`tab-btn ${websiteTab === key ? 'active' : ''}`}
+                onClick={() => setWebsiteTab(key)}
+              >
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+
+          {websiteTab === 'home' && (
+            <section className="tool-panel wide">
+              <div className="panel-title">
+                <Globe2 size={20} />
+                <h2>{t('admin.websiteMgmt.heroTitle', 'Homepage Hero Content')}</h2>
+              </div>
+              <p className="admin-hint">Edit the primary headline, hero text, and call-to-action displayed on the public landing page.</p>
+              <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
+                <label>
+                  {t('admin.websiteMgmt.heroText', 'Hero Title')}
+                  <input defaultValue={t('hero.title')} />
+                </label>
+                <label>
+                  {t('admin.websiteMgmt.heroSubtext', 'Hero Supporting Text')}
+                  <textarea rows={3} defaultValue={t('hero.body')} />
+                </label>
+                <label>
+                  {t('admin.websiteMgmt.ctaText', 'Call-To-Action Text')}
+                  <input defaultValue={t('hero.primary')} />
+                </label>
+                <button className="primary-action compact" type="submit">
+                  <Save size={18} /> {t('admin.save')}
+                </button>
+              </form>
+            </section>
+          )}
+
+          {websiteTab === 'about' && (
+            <section className="tool-panel wide">
+              <div className="panel-title">
+                <UserRound size={20} />
+                <h2>{t('admin.websiteMgmt.aboutTitle', 'About Section Content')}</h2>
+              </div>
+              <p className="admin-hint">Update Coach Malek's biography, coaching philosophy, and stats displayed in the About section.</p>
+              <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
+                <label>
+                  {t('admin.websiteMgmt.aboutText', 'About Main Body')}
+                  <textarea rows={5} defaultValue={t('about.body')} />
+                </label>
+                <label>
+                  {t('admin.websiteMgmt.coachInfo', 'Coach Quote / Philosophy')}
+                  <textarea rows={3} defaultValue={t('about.quote')} />
+                </label>
+                <button className="primary-action compact" type="submit">
+                  <Save size={18} /> {t('admin.save')}
+                </button>
+              </form>
+            </section>
+          )}
+
+          {websiteTab === 'packages' && (
+            <section className="tool-panel wide">
+              <div className="panel-title">
+                <Flame size={20} />
+                <h2>{t('admin.packages')}</h2>
+              </div>
+              <form className="admin-form" onSubmit={savePackage}>
+                <label>
+                  {t('admin.selectPackage')}
+                  <select value={packageForm.id} onChange={(event) => selectPackage(event.target.value)}>
+                    {packages.map((pkg) => (
+                      <option key={pkg.id} value={pkg.id}>
+                        {getPackageText(t, pkg.id, overrides, language).name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('admin.priceLabel')}
+                  <input type="number" value={packageForm.price} onChange={(event) => setPackageForm({ ...packageForm, price: event.target.value })} />
+                </label>
+                <label>
+                  {t('admin.originalPriceLabel')}
+                  <input type="number" value={packageForm.originalPrice} onChange={(event) => setPackageForm({ ...packageForm, originalPrice: event.target.value })} />
+                </label>
+                <label>
+                  {t('admin.nameEnLabel')}
+                  <input value={packageForm.enName} onChange={(event) => setPackageForm({ ...packageForm, enName: event.target.value })} />
+                </label>
+                <label>
+                  {t('admin.nameArLabel')}
+                  <input value={packageForm.arName} onChange={(event) => setPackageForm({ ...packageForm, arName: event.target.value })} />
+                </label>
+                <button className="primary-action compact" type="submit">
+                  <Save size={18} />
+                  {t('admin.save')}
+                </button>
+                {packageStatus && <p className="form-status">{packageStatus}</p>}
+              </form>
+            </section>
+          )}
+
+          {websiteTab === 'transformations' && (
+            <section className="tool-panel wide">
+              <div className="panel-title">
+                <ImageUp size={20} />
+                <h2>{t('admin.gallery')}</h2>
+              </div>
+              <p className="admin-hint">{t('admin.galleryHint')}</p>
+              <div className="result-slots">
+                {['result1', 'result2', 'result3'].map((slotId, index) => (
+                  <ResultSlotEditor
+                    key={slotId}
+                    slotId={slotId}
+                    index={index}
+                    live={liveResults[index]}
+                    form={resultForms[slotId]}
+                    t={t}
+                    uploading={Boolean(uploadingTasks[slotId])}
+                    onChange={(patch) => setResultForms((current) => ({ ...current, [slotId]: { ...current[slotId], ...patch } }))}
+                    onSave={() => saveResultSlot(slotId)}
+                    onClear={() => clearResultSlot(slotId)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {adminTab === 'subscriptions' && (
+        <div className="dashboard-grid">
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <CircleDollarSign size={20} />
+              <h2>{t('admin.reservations')}</h2>
+            </div>
+            {reservations.length === 0 ? (
+              <p className="nutrition-copy">{t('admin.noReservations')}</p>
+            ) : (
+              <div className="client-list">
+                {reservations.map((reservation) => (
+                  <ReservationRow key={reservation.id} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {adminTab === 'requests' && (
+        <div className="dashboard-grid">
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <Send size={20} />
+              <h2>{t('admin.requestsInbox.title', 'Centralized Requests & Inbox')}</h2>
+            </div>
+            <p className="admin-hint">{t('admin.requestsInbox.subtitle', 'All actionable client requests requiring your approval.')}</p>
+
+            {pendingReservations.length === 0 && pendingProposedPlans.length === 0 ? (
+              <div className="empty-state-box">
+                <Check size={32} />
+                <p>{t('admin.requestsInbox.noRequests', 'No pending requests in your inbox.')}</p>
+              </div>
+            ) : (
+              <div className="requests-inbox-list">
+                {pendingReservations.map((res) => (
+                  <div key={res.id} className="request-inbox-card">
+                    <div className="request-head">
+                      <span className="request-type-tag reservation">{t('admin.requestsInbox.types.reservation', 'Package Reservation')}</span>
+                      <strong className="request-client-name">{res.name || t('admin.unknownClient')}</strong>
+                    </div>
+                    <p className="request-body-text">
+                      Requested {res.packageId?.toUpperCase()} package via {res.paymentMethod?.toUpperCase()}.
+                      {res.notes ? ` Notes: "${res.notes}"` : ''}
+                    </p>
                     <div className="result-slot-actions">
-                      <button
-                        type="button"
-                        className="primary-action compact"
-                        onClick={() => approveProposedPlan(plan)}
-                      >
-                        <Check size={18} /> {t('admin.approvePlan', 'Approve & Activate Plan')}
+                      <button type="button" className="primary-action compact" onClick={() => confirmReservation(res)}>
+                        <Check size={18} /> {t('admin.confirm', 'Confirm')}
                       </button>
-                      <button
-                        type="button"
-                        className="icon-button danger"
-                        onClick={() => rejectProposedPlan(plan)}
-                        title={t('admin.reject', 'Reject Plan')}
-                      >
+                      <button type="button" className="icon-button danger" onClick={() => rejectReservation(res)}>
                         <X size={18} />
                       </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-          {proposedPlanStatus && <p className="form-status">{proposedPlanStatus}</p>}
-        </section>
-
-        <section className="tool-panel">
-          <div className="panel-title">
-            <Utensils size={20} />
-            <h2>{t('admin.nutrition')}</h2>
-          </div>
-          <form className="admin-form" onSubmit={saveNutritionPlan}>
-            <select value={nutritionForm.clientId} onChange={(event) => loadClientPlan(event.target.value)}>
-              <option value="">{t('admin.selectClient')}</option>
-              {clients.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {client.displayName || t('admin.unknownClient')}
-                </option>
-              ))}
-            </select>
-            <textarea
-              placeholder={t('admin.nutritionPlaceholder')}
-              value={nutritionForm.body}
-              onChange={(event) => setNutritionForm({ ...nutritionForm, body: event.target.value })}
-              rows={6}
-              disabled={!nutritionForm.clientId}
-            />
-            <div className="result-slot-actions">
-              <button className="primary-action compact" type="submit" disabled={!nutritionForm.clientId}>
-                <Save size={18} />
-                {t('admin.save')}
-              </button>
-              <button className="icon-button danger" type="button" onClick={clearNutritionPlan} disabled={!nutritionForm.clientId} title={t('admin.clearPlan')}>
-                <Trash2 size={16} />
-              </button>
-            </div>
-            {nutritionStatus && <p className="form-status">{nutritionStatus}</p>}
-          </form>
-        </section>
-
-        <section className="tool-panel wide">
-          <div className="panel-title">
-            <BarChart3 size={20} />
-            <h2>{t('admin.chart')}</h2>
-          </div>
-          <p className="admin-hint">{t('admin.chartHint')}</p>
-          <form className="admin-form" onSubmit={saveChart}>
-            <select value={chartForm.clientId} onChange={(event) => loadClientChart(event.target.value)}>
-              <option value="">{t('admin.selectClient')}</option>
-              {clients.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {client.displayName || t('admin.unknownClient')}
-                </option>
-              ))}
-            </select>
-            {chartForm.clientId && (
-              <>
-                <label>
-                  {t('admin.chartLabel')}
-                  <input value={chartForm.title} onChange={(event) => setChartForm({ ...chartForm, title: event.target.value })} />
-                </label>
-                <div className="metric-preset-bar">
-                  {metricPresets.map((preset) => (
-                    <button type="button" key={preset.id} onClick={() => addChartMetric(preset.id)} style={{ '--metric-color': preset.color }}>
-                      <Plus size={14} />
-                      {t(preset.labelKey)}
-                    </button>
-                  ))}
-                </div>
-                <div className="metric-editor-list">
-                  {chartForm.metrics.map((metric, metricIndex) => (
-                    <article className="metric-editor" key={metric.id || metricIndex} style={{ '--metric-color': metric.color }}>
-                      <div className="metric-editor-head">
-                        <strong>{metric.label || t('admin.chartMetric')}</strong>
-                        <button className="icon-button danger" type="button" onClick={() => removeChartMetric(metricIndex)} title={t('admin.removeMetric')}>
-                          <X size={16} />
-                        </button>
-                      </div>
-                      <div className="metric-editor-fields">
-                        <label>
-                          {t('admin.chartMetric')}
-                          <input value={metric.label} onChange={(event) => updateChartMetric(metricIndex, { label: event.target.value })} />
-                        </label>
-                        <label>
-                          {t('admin.chartUnit')}
-                          <input value={metric.unit} onChange={(event) => updateChartMetric(metricIndex, { unit: event.target.value })} />
-                        </label>
-                        <label>
-                          {t('admin.chartGoal')}
-                          <input type="number" inputMode="decimal" value={metric.goal} onChange={(event) => updateChartMetric(metricIndex, { goal: event.target.value })} />
-                        </label>
-                      </div>
-                      <div className="chart-points">
-                        {metric.points.map((point, pointIndex) => (
-                          <div className="chart-point-row" key={pointIndex}>
-                            <span className="chart-point-index">{pointIndex + 1}</span>
-                            <input
-                              aria-label={t('admin.chartDate')}
-                              placeholder={t('admin.chartDate')}
-                              value={point.date}
-                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'date', event.target.value)}
-                            />
-                            <input
-                              aria-label={t('admin.chartValue')}
-                              placeholder={t('admin.chartValue')}
-                              inputMode="decimal"
-                              type="number"
-                              value={point.value}
-                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'value', event.target.value)}
-                            />
-                            <input
-                              aria-label={t('admin.chartNote')}
-                              placeholder={t('admin.chartNote')}
-                              value={point.note || ''}
-                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'note', event.target.value)}
-                            />
-                            <button className="icon-button danger" type="button" onClick={() => removeChartPoint(metricIndex, pointIndex)}>
-                              <X size={16} />
-                            </button>
-                          </div>
-                        ))}
-                        <button className="switch-button" type="button" onClick={() => addChartPoint(metricIndex)}>
-                          <Plus size={16} />
-                          {t('admin.chartAddPoint')}
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-                <ProgressChart chart={{ title: chartForm.title, metrics: chartForm.metrics }} language={language} t={t} />
-                <button className="primary-action compact" type="submit" disabled={chartSaving}>
-                  <Save size={18} />
-                  {chartSaving ? t('admin.chartSaving', 'Saving...') : t('admin.save')}
-                </button>
-                {chartStatus && <p className={`form-status chart-save-status ${chartStatus === t('admin.chartSavedFor', 'Chart saved for client.') ? 'success' : ''}`}>{chartStatus}</p>}
-              </>
-            )}
-          </form>
-        </section>
-
-        <section className="tool-panel">
-          <div className="panel-title">
-            <Flame size={20} />
-            <h2>{t('admin.packages')}</h2>
-          </div>
-          <form className="admin-form" onSubmit={savePackage}>
-            <label>
-              {t('admin.selectPackage')}
-              <select value={packageForm.id} onChange={(event) => selectPackage(event.target.value)}>
-                {packages.map((pkg) => (
-                  <option key={pkg.id} value={pkg.id}>
-                    {getPackageText(t, pkg.id, overrides, language).name}
-                  </option>
                 ))}
-              </select>
-            </label>
-            <label>
-              {t('admin.priceLabel')}
-              <input type="number" value={packageForm.price} onChange={(event) => setPackageForm({ ...packageForm, price: event.target.value })} />
-            </label>
-            <label>
-              {t('admin.originalPriceLabel')}
-              <input type="number" value={packageForm.originalPrice} onChange={(event) => setPackageForm({ ...packageForm, originalPrice: event.target.value })} />
-            </label>
-            <label>
-              {t('admin.nameEnLabel')}
-              <input value={packageForm.enName} onChange={(event) => setPackageForm({ ...packageForm, enName: event.target.value })} />
-            </label>
-            <label>
-              {t('admin.nameArLabel')}
-              <input value={packageForm.arName} onChange={(event) => setPackageForm({ ...packageForm, arName: event.target.value })} />
-            </label>
-            <button className="primary-action compact" type="submit">
-              <Save size={18} />
-              {t('admin.save')}
-            </button>
-            {packageStatus && <p className="form-status">{packageStatus}</p>}
-          </form>
-        </section>
-      </div>
+
+                {pendingProposedPlans.map((plan) => (
+                  <div key={plan.id} className="request-inbox-card">
+                    <div className="request-head">
+                      <span className="request-type-tag plan">{t('admin.requestsInbox.types.proposed_plan', 'Meal Plan Variation Request')}</span>
+                      <strong className="request-client-name">{plan.userName || 'Client'}</strong>
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={plan.proposedBody || plan.body || ''}
+                      onChange={(e) => updateProposedPlanBody(plan.id, e.target.value)}
+                    />
+                    <div className="result-slot-actions">
+                      <button type="button" className="primary-action compact" onClick={() => approveProposedPlan(plan)}>
+                        <Check size={18} /> {t('admin.approvePlan', 'Approve & Activate')}
+                      </button>
+                      <button type="button" className="icon-button danger" onClick={() => rejectProposedPlan(plan)}>
+                        <X size={18} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {adminTab === 'videos' && (
+        <div className="dashboard-grid">
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <Video size={20} />
+              <h2>{t('admin.videos')}</h2>
+            </div>
+            <p className="admin-hint">{t('admin.videosHint')}</p>
+            <form className="admin-form" onSubmit={saveVideo}>
+              <label>
+                {t('admin.videoTitle')}
+                <input value={videoForm.title} onChange={(event) => setVideoForm({ ...videoForm, title: event.target.value })} required />
+              </label>
+              <label>
+                {t('admin.category')}
+                <input placeholder={t('admin.categoryPlaceholder')} value={videoForm.category} onChange={(event) => setVideoForm({ ...videoForm, category: event.target.value })} required />
+              </label>
+              <label>
+                {t('admin.duration')}
+                <input placeholder={t('admin.durationPlaceholder')} value={videoForm.duration} onChange={(event) => setVideoForm({ ...videoForm, duration: event.target.value })} required />
+              </label>
+              <label>
+                {t('admin.package')}
+                <select value={videoForm.packageId} onChange={(event) => setVideoForm({ ...videoForm, packageId: event.target.value })}>
+                  {packages.map((pkg) => (
+                    <option key={pkg.id} value={pkg.id}>
+                      {getPackageText(t, pkg.id, overrides, language).name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t('admin.videoFile')}
+                <input type="file" accept="video/*" onChange={(event) => setVideoForm({ ...videoForm, file: event.target.files?.[0] })} required />
+              </label>
+              <button className="primary-action compact" type="submit" disabled={Boolean(uploadingTasks.video)}>
+                <Upload size={18} />
+                {uploadingTasks.video ? t('admin.uploading') : t('admin.save')}
+              </button>
+            </form>
+            {adminVideos.length > 0 && (
+              <div className="client-list admin-video-list" style={{ marginTop: '1.5rem' }}>
+                {adminVideos.map((video) => (
+                  <article key={video.id} className="client-row">
+                    <div>
+                      <strong>{video.title}</strong>
+                      <span>
+                        {video.category} · {video.duration} · {getPackageText(t, video.packageId, overrides, language).name}
+                      </span>
+                    </div>
+                    <button className="icon-button danger" type="button" onClick={() => deleteVideo(video)} title={t('admin.deleteVideo')}>
+                      <Trash2 size={16} />
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {adminTab === 'notifications' && (
+        <div className="dashboard-grid">
+          <section className="tool-panel wide">
+            <div className="panel-title flex-between">
+              <div className="flex-title">
+                <Sparkles size={20} />
+                <h2>{t('admin.notificationsCenter.title', 'Admin Notifications Center')}</h2>
+              </div>
+              {unreadNotifications.length > 0 && (
+                <button
+                  type="button"
+                  className="switch-button"
+                  onClick={() => setReadNotificationIds(notifications.map((n) => n.id))}
+                >
+                  <Check size={16} /> {t('admin.notificationsCenter.markAllRead', 'Mark All as Read')}
+                </button>
+              )}
+            </div>
+            <p className="admin-hint">{t('admin.notificationsCenter.subtitle', 'Real-time updates on client actions and portal events.')}</p>
+
+            {notifications.length === 0 ? (
+              <div className="empty-state-box">
+                <Check size={32} />
+                <p>{t('admin.notificationsCenter.noNotifications', 'No notifications yet.')}</p>
+              </div>
+            ) : (
+              <div className="urgent-alerts-list">
+                {notifications.map((notif) => {
+                  const isRead = readNotificationIds.includes(notif.id);
+                  return (
+                    <div key={notif.id} className={`urgent-alert-item ${isRead ? 'read' : 'unread'}`}>
+                      <div className="alert-badge plan"><Info size={16} /></div>
+                      <div className="alert-details">
+                        <strong>{notif.title} {!isRead && <span className="popular-badge">New</span>}</strong>
+                        <p>{notif.body} · <small>{notif.time}</small></p>
+                      </div>
+                      <div className="result-slot-actions">
+                        {!isRead && (
+                          <button
+                            type="button"
+                            className="switch-button"
+                            onClick={() => setReadNotificationIds((prev) => [...prev, notif.id])}
+                          >
+                            Mark Read
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="primary-action compact"
+                          onClick={() => {
+                            if (!isRead) setReadNotificationIds((prev) => [...prev, notif.id]);
+                            setAdminTab(notif.targetTab);
+                          }}
+                        >
+                          View
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
       {status && <p className="form-status floating-status">{status}</p>}
     </main>
   );
