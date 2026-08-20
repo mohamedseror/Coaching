@@ -194,12 +194,16 @@ const formatProjectedDate = (date, language = 'en') =>
     year: 'numeric'
   }).format(date);
 
-const formatMonthEstimate = (months, language = 'en') => {
+const formatMonthEstimate = (months, language = 'en', t = (k, f) => f) => {
   const rounded = Math.max(1, Math.round(months));
   if (language === 'ar') {
-    return rounded === 1 ? 'شهر تقريبا' : `${formatChartValue(rounded, language)} أشهر تقريبا`;
+    return rounded === 1
+      ? t('dashboard.approxOneMonth', 'شهر تقريبا')
+      : t('dashboard.approxMonths', '{count} أشهر تقريبا').replace('{count}', formatChartValue(rounded, language));
   }
-  return rounded === 1 ? 'approximately 1 month' : `approximately ${formatChartValue(rounded, language)} months`;
+  return rounded === 1
+    ? t('dashboard.approxOneMonth', 'approximately 1 month')
+    : t('dashboard.approxMonths', 'approximately {count} months').replace('{count}', formatChartValue(rounded, language));
 };
 
 const getMetricProjection = (metric) => {
@@ -263,12 +267,14 @@ const getProjectionCopy = (projection, metric, language, t) => {
   if (projection.state !== 'estimate') return t('dashboard.projectionKeepRecording', 'Keep recording your progress to generate a target projection.');
 
   const date = formatProjectedDate(projection.estimatedDate, language);
-  const months = formatMonthEstimate(projection.monthsToTarget, language);
+  const months = formatMonthEstimate(projection.monthsToTarget, language, t);
   const rate = formatMetricValue(Math.abs(projection.ratePerMonth), metric.unit, language);
-  if (language === 'ar') {
-    return `بناء على متوسط تقدمك الحالي، قد تصل إلى هدف ${metric.label} في ${months}. التاريخ التقديري: ${date}. متوسط التغير: ${rate} شهريا.`;
-  }
-  return `At your current average progress, you could reach your ${metric.label} target in ${months}. Estimated target date: ${date}. Average change: ${rate} per month.`;
+
+  return t('dashboard.projectionEstimateMsg', 'At your current average progress, you could reach your {label} target in {months}. Estimated target date: {date}. Average change: {rate} per month.')
+    .replace('{label}', metric.label)
+    .replace('{months}', months)
+    .replace('{date}', date)
+    .replace('{rate}', rate);
 };
 
 

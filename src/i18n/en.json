@@ -471,7 +471,10 @@
       "whyUsefulTitle": "Why is it useful?",
       "whyUsefulBody": "Mastering correct form prevents injury, maximizes target muscle activation, and protects posture.",
       "noVideos": "No exercise videos published for this tier yet."
-    }
+    },
+    "approxOneMonth": "approximately 1 month",
+    "approxMonths": "approximately {count} months",
+    "projectionEstimateMsg": "At your current average progress, you could reach your {label} target in {months}. Estimated target date: {date}. Average change: {rate} per month."
   },
   "admin": {
     "proposedPlans": "Proposed Nutrition Plans Review",
