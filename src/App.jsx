@@ -10,11 +10,9 @@ import {
   Check,
   ChevronRight,
   CircleDollarSign,
-  Droplets,
   Dumbbell,
   Flame,
   Globe2,
-  HelpCircle,
   Image as ImageIcon,
   ImageUp,
   Info,
@@ -42,7 +40,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
-import { basisWeight, calcTargets, targetsMoved, rateBand, project } from './utils/nutritionEngine.js';
+import { basisWeight, calcTargets, targetsMoved } from './utils/nutritionEngine.js';
 import {
   addDoc,
   askAiCoach,
@@ -1137,19 +1135,6 @@ function Dashboard({ language, onGo, t }) {
 
   // Daily Tracking State
   const todayStr = new Date().toISOString().split('T')[0];
-  const [logDate, setLogDate] = useState(todayStr);
-  const [waterIntake, setWaterIntake] = useState(2.0);
-  const [actualCalories, setActualCalories] = useState('');
-  const [actualProtein, setActualProtein] = useState('');
-  const [meal1Planned, setMeal1Planned] = useState('');
-  const [meal1Actual, setMeal1Actual] = useState('');
-  const [meal1Status, setMeal1Status] = useState('as_planned');
-  const [meal2Planned, setMeal2Planned] = useState('');
-  const [meal2Actual, setMeal2Actual] = useState('');
-  const [meal2Status, setMeal2Status] = useState('as_planned');
-  const [mealsList, setMealsList] = useState([]);
-  const [logSaving, setLogSaving] = useState(false);
-  const [logMessage, setLogMessage] = useState('');
 
   // Active Assigned Nutrition Plan & Proposed Plan State
   const [assignedPlan, setAssignedPlan] = useState('');
@@ -1197,61 +1182,6 @@ function Dashboard({ language, onGo, t }) {
     loadPlanData();
     return () => { active = false; };
   }, [user?.uid]);
-
-  // Load Daily Log for Selected Date
-  useEffect(() => {
-    let active = true;
-    async function loadDailyLog() {
-      if (!db || !user?.uid || !logDate) return;
-      try {
-        const logSnap = await getDoc(doc(db, 'dailyLogs', `${user.uid}_${logDate}`));
-        if (active) {
-          if (logSnap.exists()) {
-            const d = logSnap.data();
-            setWaterIntake(d.waterIntakeLiters ?? 2.0);
-            if (d.totals) {
-              setActualCalories(d.totals.actualCalories ? String(d.totals.actualCalories) : '');
-              setActualProtein(d.totals.actualProtein ? String(d.totals.actualProtein) : '');
-            } else {
-              setActualCalories('');
-              setActualProtein('');
-            }
-            if (Array.isArray(d.meals) && d.meals.length > 0) {
-              setMealsList(d.meals);
-              if (d.meals[0]) {
-                setMeal1Planned(d.meals[0].planned || '');
-                setMeal1Actual(d.meals[0].actual || '');
-                setMeal1Status(d.meals[0].status || 'as_planned');
-              }
-              if (d.meals[1]) {
-                setMeal2Planned(d.meals[1].planned || '');
-                setMeal2Actual(d.meals[1].actual || '');
-                setMeal2Status(d.meals[1].status || 'as_planned');
-              }
-            } else {
-              setMealsList([]);
-            }
-          } else {
-            // Reset to defaults for empty dates
-            setWaterIntake(2.0);
-            setActualCalories('');
-            setActualProtein('');
-            setMeal1Planned('');
-            setMeal1Actual('');
-            setMeal1Status('as_planned');
-            setMeal2Planned('');
-            setMeal2Actual('');
-            setMeal2Status('as_planned');
-            setMealsList([]);
-          }
-        }
-      } catch (err) {
-        console.warn('Error loading daily log:', err);
-      }
-    }
-    loadDailyLog();
-    return () => { active = false; };
-  }, [user?.uid, logDate]);
 
   // Load Progress Charts, Client Transformations, & Daily Weight Logs for Rolling Average
   const [weightLogs, setWeightLogs] = useState([]);
@@ -1302,55 +1232,6 @@ function Dashboard({ language, onGo, t }) {
   const savedTargets = { klo: profile?.targetCaloriesMin || 0, khi: profile?.targetCaloriesMax || 0 };
   const isTargetStale = currentTargets && targetsMoved(currentTargets, savedTargets);
 
-  // Handle Save Daily Log
-  async function handleSaveDailyLog(e) {
-    e.preventDefault();
-    if (!db || !user?.uid) return;
-    setLogSaving(true);
-    setLogMessage('');
-    try {
-      const plannedCals = Math.round(((profile?.targetCaloriesMin || 1800) + (profile?.targetCaloriesMax || 2200)) / 2);
-      const plannedProt = Math.round(((profile?.targetProteinMin || 140) + (profile?.targetProteinMax || 180)) / 2);
-      const actCals = Number(actualCalories) || 0;
-      const actProt = Number(actualProtein) || 0;
-      const calAdherence = plannedCals > 0 ? Math.min(100, Math.round((actCals / plannedCals) * 100)) : 100;
-
-      const logDocRef = doc(db, 'dailyLogs', `${user.uid}_${logDate}`);
-      await setDoc(logDocRef, {
-        userId: user.uid,
-        date: logDate,
-        waterIntakeLiters: Number(waterIntake),
-        waterGoalLiters: 3.0,
-        totals: {
-          plannedCalories: plannedCals,
-          actualCalories: actCals,
-          plannedProtein: plannedProt,
-          actualProtein: actProt,
-          adherencePercentage: calAdherence
-        },
-        meals: Array.isArray(mealsList) && mealsList.length > 0
-          ? mealsList.map((m, idx) => {
-              if (idx === 0) return { ...m, planned: meal1Planned, actual: meal1Actual, status: meal1Status };
-              if (idx === 1) return { ...m, planned: meal2Planned, actual: meal2Actual, status: meal2Status };
-              return m;
-            })
-          : [
-              { mealName: t('dashboard.tracking.meal1', 'Meal 1'), planned: meal1Planned, actual: meal1Actual, status: meal1Status },
-              { mealName: t('dashboard.tracking.meal2', 'Meal 2'), planned: meal2Planned, actual: meal2Actual, status: meal2Status }
-            ],
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-
-      setLogMessage(t('dashboard.tracking.saveSuccess', 'Daily log saved successfully!'));
-      window.setTimeout(() => setLogMessage(''), 3000);
-    } catch (err) {
-      console.error('Error saving log:', err);
-      setLogMessage(t('admin.saveError', 'Failed to save daily log.'));
-    } finally {
-      setLogSaving(false);
-    }
-  }
-
   // Handle Submit Proposed Nutrition Plan
   async function handleSubmitProposedPlan(e) {
     e.preventDefault();
@@ -1400,9 +1281,12 @@ function Dashboard({ language, onGo, t }) {
       }
     } catch (err) {
       console.error('AI Coach invocation error:', err);
+      const errMsg = err?.message === 'internal'
+        ? t('dashboard.ai.errorReply', 'AI Coach is temporarily unavailable.')
+        : (err?.message || t('dashboard.ai.errorReply', 'AI Coach is temporarily unavailable.'));
       setAiMessages((prev) => [
         ...prev,
-        { role: 'assistant', text: err?.message || t('dashboard.ai.errorReply', 'AI Coach is temporarily unavailable.') }
+        { role: 'assistant', text: errMsg }
       ]);
     } finally {
       setAiLoading(false);
@@ -1731,23 +1615,23 @@ function Dashboard({ language, onGo, t }) {
               <section className="tool-panel wide">
                 <div className="panel-title">
                   <Activity size={20} />
-                  <h2>14-Day Rolling Average Weight (`basisWeight`)</h2>
+                  <h2>{t('dashboard.nutrition.rollingAvgTitle', '14-Day Rolling Average Weight (basisWeight)')}</h2>
                 </div>
                 <div className="overview-summary-grid">
                   <div className="summary-card">
                     <div className="summary-card-icon"><Target size={20} /></div>
                     <div className="summary-card-content">
-                      <span className="summary-label">14-Day Rolling Average</span>
-                      <strong>{rollingBasisWeight ? `${rollingBasisWeight.toFixed(1)} kg` : 'Need more morning weigh-ins'}</strong>
-                      <span className="summary-sub">Averages last 14 days to smooth out water weight fluctuations</span>
+                      <span className="summary-label">{t('dashboard.nutrition.rollingAvgLabel', '14-Day Rolling Average')}</span>
+                      <strong>{rollingBasisWeight ? `${rollingBasisWeight.toFixed(1)} kg` : t('dashboard.nutrition.needMoreWeighIns', 'Need more morning weigh-ins')}</strong>
+                      <span className="summary-sub">{t('dashboard.nutrition.rollingAvgHint', 'Averages last 14 days to smooth out water weight fluctuations')}</span>
                     </div>
                   </div>
                   <div className="summary-card">
                     <div className="summary-card-icon"><Flame size={20} /></div>
                     <div className="summary-card-content">
-                      <span className="summary-label">Target Recalculation Status</span>
+                      <span className="summary-label">{t('dashboard.nutrition.recalcStatusTitle', 'Target Recalculation Status')}</span>
                       <strong className={`status-badge ${isTargetStale ? 'inactive' : 'active'}`}>
-                        {isTargetStale ? 'Target Adjustment Recommended' : 'Current Target Active'}
+                        {isTargetStale ? t('dashboard.nutrition.targetStale', 'Target Adjustment Recommended') : t('dashboard.nutrition.targetActive', 'Current Target Active')}
                       </strong>
                       <span className="summary-sub">
                         {isTargetStale && currentTargets
@@ -1872,7 +1756,7 @@ function Dashboard({ language, onGo, t }) {
                   <p><strong>{t('onboarding.weight')}:</strong> {profile?.weight} kg</p>
                   <p><strong>{t('onboarding.targetWeight')}:</strong> {profile?.targetWeight} kg</p>
                   <p><strong>{t('onboarding.goal')}:</strong> {profile?.mainGoal}</p>
-                  <p><strong>TDEE:</strong> {profile?.calculatedTdee} kcal/day</p>
+                  <p><strong>{t('dashboard.nutrition.tdeeLabel', 'TDEE:')}</strong> {profile?.calculatedTdee} kcal/day</p>
                   <p><strong>{t('onboarding.calorieTargetLabel')}:</strong> {profile?.targetCaloriesMin} - {profile?.targetCaloriesMax} kcal</p>
                   <p><strong>{t('onboarding.proteinTargetLabel')}:</strong> {profile?.targetProteinMin} - {profile?.targetProteinMax} g</p>
                 </div>
@@ -2998,7 +2882,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
             <Flame size={20} />
             <h2>{t('admin.proposedPlans', 'Proposed Nutrition Plans Review')}</h2>
           </div>
-          <p className="admin-hint">Review AI/Coach proposed nutrition plans. Edit details if needed and tap Approve & Activate to make it official for the client.</p>
+          <p className="admin-hint">{t('admin.proposedPlansHint', 'Review AI/Coach proposed nutrition plans. Edit details if needed and tap Approve & Activate to make it official for the client.')}</p>
           {adminProposedPlans.length === 0 ? (
             <p className="nutrition-copy">{t('dashboard.noProposedPlans', 'No proposed plans pending review.')}</p>
           ) : (

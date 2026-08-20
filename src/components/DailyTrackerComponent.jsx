@@ -7,17 +7,13 @@ import {
   Plus,
   Trash2,
   Save,
-  Check,
   AlertTriangle,
   Dumbbell,
-  Moon,
-  Footprints,
-  Activity,
-  FileText
+  Activity
 } from 'lucide-react';
-import { MEALS, EXTRAS, CALREF } from '../data/referenceFoods.js';
-import { calculateDailyTotals, getMealOption, getExtraOption } from '../utils/foodStore.js';
-import { macroMismatch, macroHints } from '../utils/nutritionEngine.js';
+import { MEALS, EXTRAS } from '../data/referenceFoods.js';
+import { calculateDailyTotals, getExtraOption } from '../utils/foodStore.js';
+import { macroMismatch } from '../utils/nutritionEngine.js';
 import { doc, getDoc, setDoc, serverTimestamp } from '../firebase';
 
 export function DailyTrackerComponent({ db, profile, t, user }) {
@@ -29,7 +25,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
   // Daily Fields State (matching reference data structure)
   const [mealPicks, setMealPicks] = useState({ b: 0, bc: 0, s: 0, l: 0, cf: 0, pw: 0, nt: 0, d: 0 });
   const [selectedExtras, setSelectedExtras] = useState([]); // indices or objects
-  const [customFoods, setCustomFoods] = useState({ b: [], s: [], l: [], d: [], extras: [] });
+  const customFoods = { b: [], s: [], l: [], d: [], extras: [] };
 
   // Activity & Health State
   const [waterCups, setWaterCups] = useState(8); // underlying 250ml cups (8 * 250ml = 2.0L)
@@ -237,25 +233,25 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
             <div className="summary-card">
               <div className="summary-card-icon"><Flame size={20} /></div>
               <div className="summary-card-content">
-                <span className="summary-label">Calories Eaten</span>
+                <span className="summary-label">{t('dashboard.tracking.caloriesEaten', 'Calories Eaten')}</span>
                 <strong>{finalCals} kcal</strong>
-                <span className="summary-sub">Target: {profile?.targetCaloriesMin || 1800}-{profile?.targetCaloriesMax || 2200} kcal</span>
+                <span className="summary-sub">{t('dashboard.tracking.target', 'Target')}: {profile?.targetCaloriesMin || 1800}-{profile?.targetCaloriesMax || 2200} kcal</span>
               </div>
             </div>
             <div className="summary-card">
               <div className="summary-card-icon"><Utensils size={20} /></div>
               <div className="summary-card-content">
-                <span className="summary-label">Protein Intake</span>
+                <span className="summary-label">{t('dashboard.tracking.proteinIntake', 'Protein Intake')}</span>
                 <strong>{finalProt} g</strong>
-                <span className="summary-sub">Target: {profile?.targetProteinMin || 140}-{profile?.targetProteinMax || 180} g</span>
+                <span className="summary-sub">{t('dashboard.tracking.target', 'Target')}: {profile?.targetProteinMin || 140}-{profile?.targetProteinMax || 180} g</span>
               </div>
             </div>
             <div className="summary-card">
               <div className="summary-card-icon"><Droplets size={20} /></div>
               <div className="summary-card-content">
-                <span className="summary-label">Water Intake</span>
-                <strong>{waterCups} Cups ({((waterCups * 250) / 1000).toFixed(2)} L)</strong>
-                <span className="summary-sub">1 Cup = 250 ml (Target: 3.0 L)</span>
+                <span className="summary-label">{t('dashboard.tracking.waterIntake', 'Water Intake')}</span>
+                <strong>{waterCups} {t('dashboard.tracking.cupsUnit', 'Cups')} ({((waterCups * 250) / 1000).toFixed(2)} L)</strong>
+                <span className="summary-sub">{t('dashboard.tracking.waterSub', '1 Cup = 250 ml (Target: 3.0 L)')}</span>
               </div>
             </div>
           </div>
@@ -270,22 +266,22 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
           {/* Water Tracking Section (250ml/cup semantics) */}
           <div className="tracker-subcard" style={{ marginBottom: '1.5rem' }}>
             <h3><Droplets size={18} /> {t('dashboard.tracking.waterTitle', 'Water Tracking')}</h3>
-            <p className="admin-hint">Target: 12 Cups (3.0 Liters). Tap buttons to add or remove 250ml cups.</p>
+            <p className="admin-hint">{t('dashboard.tracking.waterHint', 'Target: 12 Cups (3.0 Liters). Tap buttons to add or remove 250ml cups.')}</p>
             <div className="water-control-row" style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.75rem' }}>
               <button
                 type="button"
                 className="switch-button"
                 onClick={() => setWaterCups((prev) => Math.max(0, prev - 1))}
               >
-                - 1 Cup (250ml)
+                {t('dashboard.tracking.minusCup', '- 1 Cup (250ml)')}
               </button>
-              <strong style={{ fontSize: '1.25rem' }}>{waterCups} Cups ({((waterCups * 250) / 1000).toFixed(2)} L)</strong>
+              <strong style={{ fontSize: '1.25rem' }}>{waterCups} {t('dashboard.tracking.cupsUnit', 'Cups')} ({((waterCups * 250) / 1000).toFixed(2)} L)</strong>
               <button
                 type="button"
                 className="primary-action compact"
                 onClick={() => setWaterCups((prev) => prev + 1)}
               >
-                + 1 Cup (250ml)
+                {t('dashboard.tracking.plusCup', '+ 1 Cup (250ml)')}
               </button>
             </div>
           </div>
@@ -337,7 +333,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
 
             {selectedExtras.length > 0 && (
               <div className="selected-extras-list" style={{ marginTop: '0.75rem' }}>
-                <strong>Added Extras:</strong>
+                <strong>{t('dashboard.tracking.addedExtras', 'Added Extras:')}</strong>
                 <ul style={{ listStyle: 'none', padding: 0, marginTop: '0.5rem' }}>
                   {selectedExtras.map((extraItem, arrayIdx) => {
                     const opt = typeof extraItem === 'object' ? extraItem : getExtraOption(extraItem, customFoods);
@@ -357,44 +353,44 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
 
           {/* Health & Body Metrics Tracking */}
           <div className="tracker-subcard" style={{ marginBottom: '1.5rem' }}>
-            <h3><Activity size={18} /> Morning Metrics & Health Tracking</h3>
+            <h3><Activity size={18} /> {t('dashboard.tracking.morningMetricsTitle', 'Morning Metrics & Health Tracking')}</h3>
             <div className="wizard-form-grid compact-grid" style={{ marginTop: '0.75rem' }}>
               <label>
-                Morning Weight (kg)
+                {t('dashboard.tracking.morningWeight', 'Morning Weight (kg)')}
                 <input
                   type="number"
                   step="0.1"
                   value={morningWeight}
                   onChange={(e) => setMorningWeight(e.target.value)}
-                  placeholder="e.g. 84.5"
+                  placeholder={t('dashboard.tracking.morningWeightPlaceholder', 'e.g. 84.5')}
                 />
               </label>
               <label>
-                Sleep Duration (Hours)
+                {t('dashboard.tracking.sleepDuration', 'Sleep Duration (Hours)')}
                 <input
                   type="number"
                   step="0.5"
                   value={sleepHours}
                   onChange={(e) => setSleepHours(e.target.value)}
-                  placeholder="e.g. 7.5"
+                  placeholder={t('dashboard.tracking.sleepDurationPlaceholder', 'e.g. 7.5')}
                 />
               </label>
               <label>
-                Daily Steps
+                {t('dashboard.tracking.dailySteps', 'Daily Steps')}
                 <input
                   type="number"
                   value={steps}
                   onChange={(e) => setSteps(e.target.value)}
-                  placeholder="e.g. 10000"
+                  placeholder={t('dashboard.tracking.dailyStepsPlaceholder', 'e.g. 10000')}
                 />
               </label>
               <label>
-                Cardio Session (Minutes)
+                {t('dashboard.tracking.cardioSession', 'Cardio Session (Minutes)')}
                 <input
                   type="number"
                   value={cardioMins}
                   onChange={(e) => setCardioMins(e.target.value)}
-                  placeholder="e.g. 30"
+                  placeholder={t('dashboard.tracking.cardioSessionPlaceholder', 'e.g. 30')}
                 />
               </label>
             </div>
@@ -402,7 +398,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
 
           {/* Workout & Daily Notes */}
           <div className="tracker-subcard" style={{ marginBottom: '1.5rem' }}>
-            <h3><Dumbbell size={18} /> Workout Execution & Notes</h3>
+            <h3><Dumbbell size={18} /> {t('dashboard.tracking.workoutTitle', 'Workout Execution & Notes')}</h3>
             <div style={{ marginTop: '0.75rem' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', marginBottom: '0.75rem' }}>
                 <input
@@ -410,24 +406,24 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
                   checked={workoutDone}
                   onChange={(e) => setWorkoutDone(e.target.checked)}
                 />
-                <strong>Workout session completed today</strong>
+                <strong>{t('dashboard.tracking.workoutDone', 'Workout session completed today')}</strong>
               </label>
               <label style={{ display: 'block', marginBottom: '0.75rem' }}>
-                Workout / Technique Notes
+                {t('dashboard.tracking.workoutNotes', 'Workout / Technique Notes')}
                 <textarea
                   rows={2}
                   value={workoutNotes}
                   onChange={(e) => setWorkoutNotes(e.target.value)}
-                  placeholder="e.g. Completed Chest & Shoulders, hit 80kg bench press for 8 reps..."
+                  placeholder={t('dashboard.tracking.workoutNotesPlaceholder', 'e.g. Completed Chest & Shoulders, hit 80kg bench press for 8 reps...')}
                 />
               </label>
               <label style={{ display: 'block' }}>
-                General Daily Notes
+                {t('dashboard.tracking.generalNotes', 'General Daily Notes')}
                 <textarea
                   rows={2}
                   value={generalNotes}
                   onChange={(e) => setGeneralNotes(e.target.value)}
-                  placeholder="e.g. Energy levels felt great throughout the day, low hunger..."
+                  placeholder={t('dashboard.tracking.generalNotesPlaceholder', 'e.g. Energy levels felt great throughout the day, low hunger...')}
                 />
               </label>
             </div>

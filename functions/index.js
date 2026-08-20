@@ -189,141 +189,178 @@ exports.paymobWebhook = onRequest({ secrets: [PAYMOB_HMAC_SECRET] }, async (req,
  * AI Nutrition Coach Cloud Function with Atomic Usage Limits & Rate Controls
  */
 const DEFAULT_DAILY_LIMIT = 10;
-const GEMINI_MODEL = 'gemini-2.0-flash';
+const GEMINI_MODELS = ['gemini-2.0-flash', 'gemini-1.5-flash'];
 
-exports.askAiCoach = onCall({ secrets: [GEMINI_API_KEY] }, async (request) => {
-  if (!request.auth || !request.auth.uid) {
-    throw new HttpsError('unauthenticated', 'You must be logged in to ask the AI coach.');
-  }
-
-  const userId = request.auth.uid;
-  const prompt = String(request.data?.prompt || '').trim();
-
-  if (!prompt) {
-    throw new HttpsError('invalid-argument', 'Prompt cannot be empty.');
-  }
-  if (prompt.length > 500) {
-    throw new HttpsError('invalid-argument', 'Prompt exceeds the maximum allowed length of 500 characters.');
-  }
-
-  const apiKey = (typeof GEMINI_API_KEY.value === 'function' ? GEMINI_API_KEY.value() : '') || process.env.GEMINI_API_KEY || '';
-  if (!apiKey) {
-    throw new HttpsError('failed-precondition', 'AI Service is not currently configured.');
-  }
-
-  const todayStr = new Date().toISOString().split('T')[0];
-  const aiUsageRef = db.collection('aiUsage').doc(userId);
-
-  // Atomic transaction to enforce daily limit & rate limiting
-  const usageResult = await db.runTransaction(async (transaction) => {
-    const docSnap = await transaction.get(aiUsageRef);
-    let data = docSnap.exists ? docSnap.data() : null;
-
-    let dailyLimit = data?.dailyLimit ?? DEFAULT_DAILY_LIMIT;
-    let questionsUsed = data?.questionsUsed ?? 0;
-    let date = data?.date ?? todayStr;
-    let lastRequestTime = data?.lastRequestTime ?? 0;
-
-    const now = Date.now();
-    if (now - lastRequestTime < 3000) {
-      throw new HttpsError('resource-exhausted', 'Please wait a few seconds before asking another question.');
+exports.askAiCoach = onCall(
+  {
+    cors: ['https://coachmalek.mohamedredaa1999.workers.dev', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3000'],
+    secrets: [GEMINI_API_KEY]
+  },
+  async (request) => {
+    if (!request.auth || !request.auth.uid) {
+      throw new HttpsError('unauthenticated', 'You must be logged in to ask the AI coach.');
     }
 
-    // Reset counter if a new day has arrived
-    if (date !== todayStr) {
-      date = todayStr;
-      questionsUsed = 0;
+    const userId = request.auth.uid;
+    const prompt = String(request.data?.prompt || '').trim();
+
+    if (!prompt) {
+      throw new HttpsError('invalid-argument', 'Prompt cannot be empty.');
+    }
+    if (prompt.length > 500) {
+      throw new HttpsError('invalid-argument', 'Prompt exceeds the maximum allowed length of 500 characters.');
     }
 
-    if (questionsUsed >= dailyLimit) {
-      const remaining = Math.max(0, dailyLimit - questionsUsed);
-      return { allowed: false, remaining, dailyLimit, questionsUsed };
-    }
-
-    questionsUsed += 1;
-    const remaining = Math.max(0, dailyLimit - questionsUsed);
-
-    transaction.set(
-      aiUsageRef,
-      {
-        userId,
-        date: todayStr,
-        questionsUsed,
-        dailyLimit,
-        lastRequestTime: now,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      },
-      { merge: true }
-    );
-
-    return { allowed: true, remaining, dailyLimit, questionsUsed };
-  });
-
-  if (!usageResult.allowed) {
-    return {
-      allowed: false,
-      reply: "You've reached your daily AI question limit. Your questions will be available again tomorrow.",
-      remaining: 0,
-      dailyLimit: usageResult.dailyLimit
-    };
-  }
-
-  // Fetch client's daily log and nutrition targets context
-  let contextInfo = '';
-  try {
-    const todayStrContext = new Date().toISOString().split('T')[0];
-    const logDocId = `${userId}_${todayStrContext}`;
-    const [logSnap, planSnap] = await Promise.all([
-      db.collection('dailyLogs').doc(logDocId).get(),
-      db.collection('nutritionPlans').doc(userId).get()
-    ]);
-
-    if (planSnap.exists) {
-      const planData = planSnap.data();
-      contextInfo += `Active Nutrition Targets: ${planData.body || 'Not specified'}\n`;
-    }
-
-    if (logSnap.exists) {
-      const logData = logSnap.data();
-      contextInfo += `Today's Food Log (${todayStrContext}): Water Intake: ${logData.waterIntakeLiters || 0}L (Goal: ${logData.waterGoalLiters || 3}L). `;
-      if (logData.totals) {
-        contextInfo += `Totals - Planned Cals: ${logData.totals.plannedCalories || 0}, Actual Cals: ${logData.totals.actualCalories || 0}, Planned Protein: ${logData.totals.plannedProtein || 0}g, Actual Protein: ${logData.totals.actualProtein || 0}g, Adherence: ${logData.totals.adherencePercentage || 0}%. `;
+    let apiKey = '';
+    try {
+      if (GEMINI_API_KEY && typeof GEMINI_API_KEY.value === 'function') {
+        apiKey = GEMINI_API_KEY.value();
       }
-      if (Array.isArray(logData.meals) && logData.meals.length > 0) {
-        contextInfo += `Logged Meals: ` + logData.meals.map((m) => `${m.mealName || 'Meal'} (Status: ${m.status || 'as_planned'}, Planned: "${m.planned || ''}", Actual: "${m.actual || ''}")`).join('; ') + '.\n';
-      }
+    } catch (secretErr) {
+      console.warn('Could not read GEMINI_API_KEY from secret manager:', secretErr?.message || secretErr);
     }
-  } catch (err) {
-    console.warn('Could not fetch user nutrition context for AI coach:', err);
-  }
+    if (!apiKey) {
+      apiKey = process.env.GEMINI_API_KEY || '';
+    }
+    if (!apiKey) {
+      throw new HttpsError('failed-precondition', 'AI Nutrition Coach key is not configured in Firebase Secret Manager or environment.');
+    }
 
-  // Call recommended Gemini model REST endpoint
-  const systemContext = `You are Coach Malek's AI Nutrition & Fitness Assistant for the 'Elevate with Malek' coaching platform. Provide encouraging, scientifically accurate, concise advice regarding nutrition, fitness, posture, and wellness. Keep responses focused and under 150 words. If the client asks for food substitution advice, use their current daily food log and active nutrition targets below to give personalized recommendations.
+    const todayStr = new Date().toISOString().split('T')[0];
+    const aiUsageRef = db.collection('aiUsage').doc(userId);
+
+    // Atomic transaction to enforce daily limit & rate limiting
+    let usageResult;
+    try {
+      usageResult = await db.runTransaction(async (transaction) => {
+        const docSnap = await transaction.get(aiUsageRef);
+        let data = docSnap.exists ? docSnap.data() : null;
+
+        let dailyLimit = data?.dailyLimit ?? DEFAULT_DAILY_LIMIT;
+        let questionsUsed = data?.questionsUsed ?? 0;
+        let date = data?.date ?? todayStr;
+        let lastRequestTime = data?.lastRequestTime ?? 0;
+
+        const now = Date.now();
+        if (now - lastRequestTime < 3000) {
+          return { allowed: false, reason: 'rate_limit', remaining: Math.max(0, dailyLimit - questionsUsed), dailyLimit, questionsUsed };
+        }
+
+        // Reset counter if a new day has arrived
+        if (date !== todayStr) {
+          date = todayStr;
+          questionsUsed = 0;
+        }
+
+        if (questionsUsed >= dailyLimit) {
+          const remaining = Math.max(0, dailyLimit - questionsUsed);
+          return { allowed: false, reason: 'quota_exceeded', remaining, dailyLimit, questionsUsed };
+        }
+
+        questionsUsed += 1;
+        const remaining = Math.max(0, dailyLimit - questionsUsed);
+
+        transaction.set(
+          aiUsageRef,
+          {
+            userId,
+            date: todayStr,
+            questionsUsed,
+            dailyLimit,
+            lastRequestTime: now,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          },
+          { merge: true }
+        );
+
+        return { allowed: true, remaining, dailyLimit, questionsUsed };
+      });
+    } catch (txErr) {
+      console.error('AI usage transaction failed:', txErr);
+      throw new HttpsError('internal', 'Failed to update AI usage limits.');
+    }
+
+    if (!usageResult.allowed) {
+      if (usageResult.reason === 'rate_limit') {
+        throw new HttpsError('resource-exhausted', 'Please wait a few seconds before asking another question.');
+      }
+      return {
+        allowed: false,
+        reply: "You've reached your daily AI question limit. Your questions will be available again tomorrow.",
+        remaining: 0,
+        dailyLimit: usageResult.dailyLimit
+      };
+    }
+
+    // Fetch client's daily log and nutrition targets context
+    let contextInfo = '';
+    try {
+      const todayStrContext = new Date().toISOString().split('T')[0];
+      const logDocId = `${userId}_${todayStrContext}`;
+      const [logSnap, planSnap] = await Promise.all([
+        db.collection('dailyLogs').doc(logDocId).get(),
+        db.collection('nutritionPlans').doc(userId).get()
+      ]);
+
+      if (planSnap.exists) {
+        const planData = planSnap.data();
+        contextInfo += `Active Nutrition Targets: ${planData.body || 'Not specified'}\n`;
+      }
+
+      if (logSnap.exists) {
+        const logData = logSnap.data();
+        contextInfo += `Today's Food Log (${todayStrContext}): Water Intake: ${logData.waterIntakeLiters || 0}L (Goal: ${logData.waterGoalLiters || 3}L). `;
+        if (logData.totals) {
+          contextInfo += `Totals - Planned Cals: ${logData.totals.plannedCalories || 0}, Actual Cals: ${logData.totals.actualCalories || 0}, Planned Protein: ${logData.totals.plannedProtein || 0}g, Actual Protein: ${logData.totals.actualProtein || 0}g, Adherence: ${logData.totals.adherencePercentage || 0}%. `;
+        }
+        if (Array.isArray(logData.meals) && logData.meals.length > 0) {
+          contextInfo += `Logged Meals: ` + logData.meals.map((m) => `${m.mealName || 'Meal'} (Status: ${m.status || 'as_planned'}, Planned: "${m.planned || ''}", Actual: "${m.actual || ''}")`).join('; ') + '.\n';
+        }
+      }
+    } catch (err) {
+      console.warn('Could not fetch user nutrition context for AI coach:', err);
+    }
+
+    // Call recommended Gemini model REST endpoint
+    const systemContext = `You are Coach Malek's AI Nutrition & Fitness Assistant for the 'Elevate with Malek' coaching platform. Provide encouraging, scientifically accurate, concise advice regarding nutrition, fitness, posture, and wellness. Keep responses focused and under 150 words. If the client asks for food substitution advice, use their current daily food log and active nutrition targets below to give personalized recommendations.
 
 ${contextInfo ? `[Client Current Context]\n${contextInfo}` : ''}`;
 
-  try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: `${systemContext}\n\nClient Question: ${prompt}` }]
-          }
-        ]
-      })
-    });
+    let replyText = null;
+    let lastGeminiErr = null;
 
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      console.error('Gemini API Error:', errData);
-      throw new HttpsError('internal', errData?.error?.message || 'Failed to reach AI service.');
+    for (const modelName of GEMINI_MODELS) {
+      try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [{ text: `${systemContext}\n\nClient Question: ${prompt}` }]
+              }
+            ]
+          })
+        });
+
+        if (response.ok) {
+          const resData = await response.json();
+          replyText = resData?.candidates?.[0]?.content?.[0]?.text || resData?.candidates?.[0]?.content?.parts?.[0]?.text || null;
+          if (replyText) break;
+        } else {
+          const errData = await response.json().catch(() => ({}));
+          console.error(`Gemini API Error with model ${modelName}:`, JSON.stringify(errData));
+          lastGeminiErr = errData?.error?.message || `HTTP ${response.status}`;
+        }
+      } catch (callErr) {
+        console.error(`Error reaching Gemini API model ${modelName}:`, callErr);
+        lastGeminiErr = callErr.message;
+      }
     }
 
-    const resData = await response.json();
-    const replyText = resData?.candidates?.[0]?.content?.parts?.[0]?.text || "I'm sorry, I couldn't generate a response right now.";
+    if (!replyText) {
+      throw new HttpsError('internal', lastGeminiErr || 'Failed to generate response from AI service.');
+    }
 
     return {
       allowed: true,
@@ -331,8 +368,5 @@ ${contextInfo ? `[Client Current Context]\n${contextInfo}` : ''}`;
       remaining: usageResult.remaining,
       dailyLimit: usageResult.dailyLimit
     };
-  } catch (error) {
-    console.error('Error invoking Gemini:', error);
-    throw new HttpsError('internal', error.message || 'Error processing AI request.');
   }
-});
+);

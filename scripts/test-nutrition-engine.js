@@ -4,12 +4,12 @@ import {
   rateBand,
   basisWeight,
   targetsMoved,
-  validProfile,
-  validTargets,
   macroHints,
   macroMismatch,
   project
 } from '../src/utils/nutritionEngine.js';
+
+/* global console */
 
 console.log('Testing nutritionEngine.js...');
 

@@ -2971,7 +2971,6 @@ textarea:focus {
 
 [dir='rtl'] .send-btn {
   --send-dir: -1;
-  flex-direction: row-reverse;
 }
 
 .send-btn:disabled {
@@ -3076,13 +3075,6 @@ textarea:focus {
   text-align: right;
 }
 
-[dir='rtl'] .main-nav,
-[dir='rtl'] .nav-actions,
-[dir='rtl'] .hero-actions,
-[dir='rtl'] .price-line,
-[dir='rtl'] .panel-title {
-  flex-direction: row-reverse;
-}
 
 @media (max-width: 1120px) {
   .site-header {
