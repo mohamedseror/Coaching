@@ -17,6 +17,7 @@ import {
   signOut,
   updateProfile
 } from '../firebase';
+import { createNotification } from '../hooks/useNotifications';
 
 const AuthContext = createContext(null);
 
@@ -42,6 +43,18 @@ async function ensureUserProfile(firebaseUser, displayName) {
 
   if (!snapshot.exists()) {
     await setDoc(userRef, { ...baseProfile, createdAt: serverTimestamp() });
+    if (!adminAccount) {
+      await createNotification({
+        id: `new_client_${firebaseUser.uid}`,
+        type: 'new_client',
+        title: 'New Client Registered',
+        body: `${baseProfile.displayName} (${firebaseUser.email}) created a new account.`,
+        recipientType: 'admin',
+        actionType: 'nav_tab',
+        actionTarget: 'clients',
+        createdBy: firebaseUser.uid
+      });
+    }
     return baseProfile;
   }
 
