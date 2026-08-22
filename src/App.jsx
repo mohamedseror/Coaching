@@ -10,11 +10,9 @@ import {
   Check,
   ChevronRight,
   CircleDollarSign,
-  Droplets,
   Dumbbell,
   Flame,
   Globe2,
-  HelpCircle,
   Image as ImageIcon,
   ImageUp,
   Info,
@@ -42,7 +40,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
-import { basisWeight, calcTargets, targetsMoved, rateBand, project } from './utils/nutritionEngine.js';
+import { basisWeight, calcTargets, targetsMoved } from './utils/nutritionEngine.js';
 import {
   addDoc,
   askAiCoach,
@@ -61,7 +59,7 @@ import {
 } from './firebase';
 import { uploadToCloudinary } from './cloudinary.js';
 import { contactInfo, fallbackTransformations, fallbackVideos, packages, paymentDetails, paymentMethods, stats } from './data/content.js';
-import { useFirestoreCollection, usePackageOverrides, usePublicResults, useStorageUrl } from './hooks/useFirestoreCollection.js';
+import { useCMSContent, useFirestoreCollection, usePackageOverrides, usePublicResults, useStorageUrl } from './hooks/useFirestoreCollection.js';
 import coachPhoto from './assets/coachPhoto.jpg';
 import enTranslations from './i18n/en.json';
 import arTranslations from './i18n/ar.json';
@@ -94,6 +92,32 @@ const getPackageOriginalPrice = (pkg, overrides) => {
     return override.originalPrice != null && override.originalPrice !== '' ? Number(override.originalPrice) : null;
   }
   return pkg.originalPrice || null;
+};
+
+const calcPackageDiscount = (oldPrice, newPrice, isManual = false, manualDiscount = null) => {
+  if (isManual && manualDiscount != null && manualDiscount !== '') {
+    const val = Number(manualDiscount);
+    if (!Number.isFinite(val) || val < 0) return 0;
+    if (val > 100) return 100;
+    return Math.round(val);
+  }
+  const oldP = Number(oldPrice);
+  const newP = Number(newPrice);
+  if (!Number.isFinite(oldP) || !Number.isFinite(newP) || oldP <= 0 || newP >= oldP) {
+    return 0;
+  }
+  const discount = Math.round(((oldP - newP) / oldP) * 100);
+  return Math.max(0, Math.min(100, discount));
+};
+
+const getPackageDiscount = (pkg, overrides) => {
+  const override = overrides?.[pkg.id];
+  const price = getPackagePrice(pkg, overrides);
+  const originalPrice = getPackageOriginalPrice(pkg, overrides);
+  if (override?.isManualDiscount) {
+    return calcPackageDiscount(originalPrice, price, true, override.manualDiscount);
+  }
+  return calcPackageDiscount(originalPrice, price, false);
 };
 
 const metricPresets = [
@@ -272,24 +296,6 @@ const getProjectionCopy = (projection, metric, language, t) => {
 };
 
 
-const formatProgressSummary = (entry, t, language) => {
-  const parts = Array.isArray(entry.metrics)
-    ? entry.metrics
-        .map((metric) => {
-          const preset = getMetricPreset(metric.type);
-          const value = Number.parseFloat(metric.value);
-          if (!Number.isFinite(value)) return '';
-          return `${metric.label || t(preset.labelKey, preset.id)}: ${formatMetricValue(value, metric.unit ?? preset.unit, language)}`;
-        })
-        .filter(Boolean)
-    : [];
-
-  if (!parts.length && entry.weight) parts.push(`${t('admin.weightLabel')}: ${entry.weight}`);
-  if (entry.waist) parts.push(`${t('admin.metricWaist', 'Waist')}: ${entry.waist} cm`);
-  if (entry.bodyFat) parts.push(`${t('admin.metricBodyFat', 'Body fat')}: ${entry.bodyFat}%`);
-  if (entry.energy) parts.push(`${t('admin.energyLabel')}: ${entry.energy}/10`);
-  return parts.length ? parts.join(' · ') : t('dashboard.noMeasurements', 'No measurements added');
-};
 
 
 const postureOptions = [
@@ -331,6 +337,7 @@ function App() {
   const [showIntro, setShowIntro] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const [activeSection, setActiveSection] = useState('home');
   const packageOverrides = usePackageOverrides();
+  const cmsImages = useCMSContent();
 
   useEffect(() => {
     if (!showIntro) return undefined;
@@ -406,11 +413,11 @@ function App() {
       {view === 'dashboard' ? (
         <Dashboard t={t} language={language} onGo={goTo} />
       ) : view === 'admin' ? (
-        <AdminPanel t={t} language={language} onGo={goTo} overrides={packageOverrides} />
+        <AdminPanel cmsImages={cmsImages} t={t} language={language} onGo={goTo} overrides={packageOverrides} />
       ) : (
         <main>
-          <Hero t={t} onCheckout={() => startCheckout('momentum')} />
-          <About t={t} />
+          <Hero cmsImages={cmsImages} t={t} onCheckout={() => startCheckout('momentum')} />
+          <About cmsImages={cmsImages} t={t} />
           <Packages t={t} language={language} onCheckout={startCheckout} overrides={packageOverrides} />
           <Gallery t={t} />
           <HowItWorks t={t} />
@@ -589,11 +596,13 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
   );
 }
 
-function Hero({ t, onCheckout }) {
+function Hero({ cmsImages, onCheckout, t }) {
   const markers = t('hero.markers', []);
   const systemItems = t('hero.systemItems', []);
   const stageRef = useRef(null);
   const [stageVisible, setStageVisible] = useState(false);
+  const cmsHeroUrl = useStorageUrl(cmsImages?.heroImage);
+  const heroDisplayImage = cmsHeroUrl || coachPhoto;
 
   useEffect(() => {
     const node = stageRef.current;
@@ -638,7 +647,7 @@ function Hero({ t, onCheckout }) {
       <div className="elevation-visual" aria-label={t('hero.visualTitle')}>
         <div className={`hero-stage ${stageVisible ? 'is-visible' : ''}`} ref={stageRef}>
           <div className="coach-hero-frame">
-            <img src={coachPhoto} alt={t('about.coachLabel')} />
+            <img src={heroDisplayImage} alt={t('about.coachLabel')} loading="lazy" decoding="async" />
           </div>
           <div className="weekly-system-card">
             <span>{t('hero.systemLabel', 'This week')}</span>
@@ -678,8 +687,10 @@ function Hero({ t, onCheckout }) {
   );
 }
 
-function About({ t }) {
+function About({ cmsImages, t }) {
   const [portraitFailed, setPortraitFailed] = useState(false);
+  const cmsAboutUrl = useStorageUrl(cmsImages?.aboutImage);
+  const aboutDisplayImage = cmsAboutUrl || coachPhoto;
 
   return (
     <section id="about" className="section about-section" aria-labelledby="about-heading">
@@ -692,7 +703,7 @@ function About({ t }) {
           <div className="portrait-frame" data-label={t('about.coachLabel')}>
             {!portraitFailed ? (
               <img
-                src={coachPhoto}
+                src={aboutDisplayImage}
                 alt={t('about.coachLabel')}
                 loading="lazy"
                 decoding="async"
@@ -737,6 +748,7 @@ function Packages({ t, language, onCheckout, overrides }) {
           const text = getPackageText(t, pkg.id, overrides, language);
           const price = getPackagePrice(pkg, overrides);
           const originalPrice = getPackageOriginalPrice(pkg, overrides);
+          const discountPct = getPackageDiscount(pkg, overrides);
           return (
             <article
               className={`package-card ${pkg.popular ? 'popular' : ''} ${pkg.accent}`}
@@ -753,6 +765,11 @@ function Packages({ t, language, onCheckout, overrides }) {
                 {originalPrice && originalPrice > price && <del>{formatEgp(originalPrice, language)}</del>}
                 <strong>{formatEgp(price, language)}</strong>
                 <span>{t('packages.monthly')}</span>
+                {discountPct > 0 && (
+                  <span className="discount-badge">
+                    {discountPct}% {t('packages.off', 'OFF')}
+                  </span>
+                )}
               </div>
               <ul className="package-features">
                 {text.features.map((feature) => (
@@ -972,7 +989,7 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
                 <span>{t('checkout.sendTo')}</span>
                 <strong>{paymentDetails[method].label}: {paymentDetails[method].value}</strong>
                 {paymentDetails[method].qr && (
-                  <img className="payment-qr" src={paymentDetails[method].qr} alt={`${paymentDetails[method].label} QR code`} />
+                  <img className="payment-qr" src={paymentDetails[method].qr} alt={`${paymentDetails[method].label} QR code`} loading="lazy" decoding="async" />
                 )}
               </div>
             )}
@@ -1135,22 +1152,6 @@ function Dashboard({ language, onGo, t }) {
   const [activeTab, setActiveTab] = useState('overview');
   const [resendStatus, setResendStatus] = useState('');
 
-  // Daily Tracking State
-  const todayStr = new Date().toISOString().split('T')[0];
-  const [logDate, setLogDate] = useState(todayStr);
-  const [waterIntake, setWaterIntake] = useState(2.0);
-  const [actualCalories, setActualCalories] = useState('');
-  const [actualProtein, setActualProtein] = useState('');
-  const [meal1Planned, setMeal1Planned] = useState('');
-  const [meal1Actual, setMeal1Actual] = useState('');
-  const [meal1Status, setMeal1Status] = useState('as_planned');
-  const [meal2Planned, setMeal2Planned] = useState('');
-  const [meal2Actual, setMeal2Actual] = useState('');
-  const [meal2Status, setMeal2Status] = useState('as_planned');
-  const [mealsList, setMealsList] = useState([]);
-  const [logSaving, setLogSaving] = useState(false);
-  const [logMessage, setLogMessage] = useState('');
-
   // Active Assigned Nutrition Plan & Proposed Plan State
   const [assignedPlan, setAssignedPlan] = useState('');
   const [loadingPlan, setLoadingPlan] = useState(false);
@@ -1177,6 +1178,8 @@ function Dashboard({ language, onGo, t }) {
   const isPasswordAccount = user?.providerData?.[0]?.providerId === 'password';
   const needsVerification = !isAdmin && isPasswordAccount && !user?.emailVerified;
 
+  const todayStr = new Date().toISOString().split('T')[0];
+
   // Load User Nutrition Plan & Proposed Plans
   useEffect(() => {
     let active = true;
@@ -1197,61 +1200,6 @@ function Dashboard({ language, onGo, t }) {
     loadPlanData();
     return () => { active = false; };
   }, [user?.uid]);
-
-  // Load Daily Log for Selected Date
-  useEffect(() => {
-    let active = true;
-    async function loadDailyLog() {
-      if (!db || !user?.uid || !logDate) return;
-      try {
-        const logSnap = await getDoc(doc(db, 'dailyLogs', `${user.uid}_${logDate}`));
-        if (active) {
-          if (logSnap.exists()) {
-            const d = logSnap.data();
-            setWaterIntake(d.waterIntakeLiters ?? 2.0);
-            if (d.totals) {
-              setActualCalories(d.totals.actualCalories ? String(d.totals.actualCalories) : '');
-              setActualProtein(d.totals.actualProtein ? String(d.totals.actualProtein) : '');
-            } else {
-              setActualCalories('');
-              setActualProtein('');
-            }
-            if (Array.isArray(d.meals) && d.meals.length > 0) {
-              setMealsList(d.meals);
-              if (d.meals[0]) {
-                setMeal1Planned(d.meals[0].planned || '');
-                setMeal1Actual(d.meals[0].actual || '');
-                setMeal1Status(d.meals[0].status || 'as_planned');
-              }
-              if (d.meals[1]) {
-                setMeal2Planned(d.meals[1].planned || '');
-                setMeal2Actual(d.meals[1].actual || '');
-                setMeal2Status(d.meals[1].status || 'as_planned');
-              }
-            } else {
-              setMealsList([]);
-            }
-          } else {
-            // Reset to defaults for empty dates
-            setWaterIntake(2.0);
-            setActualCalories('');
-            setActualProtein('');
-            setMeal1Planned('');
-            setMeal1Actual('');
-            setMeal1Status('as_planned');
-            setMeal2Planned('');
-            setMeal2Actual('');
-            setMeal2Status('as_planned');
-            setMealsList([]);
-          }
-        }
-      } catch (err) {
-        console.warn('Error loading daily log:', err);
-      }
-    }
-    loadDailyLog();
-    return () => { active = false; };
-  }, [user?.uid, logDate]);
 
   // Load Progress Charts, Client Transformations, & Daily Weight Logs for Rolling Average
   const [weightLogs, setWeightLogs] = useState([]);
@@ -1301,55 +1249,6 @@ function Dashboard({ language, onGo, t }) {
 
   const savedTargets = { klo: profile?.targetCaloriesMin || 0, khi: profile?.targetCaloriesMax || 0 };
   const isTargetStale = currentTargets && targetsMoved(currentTargets, savedTargets);
-
-  // Handle Save Daily Log
-  async function handleSaveDailyLog(e) {
-    e.preventDefault();
-    if (!db || !user?.uid) return;
-    setLogSaving(true);
-    setLogMessage('');
-    try {
-      const plannedCals = Math.round(((profile?.targetCaloriesMin || 1800) + (profile?.targetCaloriesMax || 2200)) / 2);
-      const plannedProt = Math.round(((profile?.targetProteinMin || 140) + (profile?.targetProteinMax || 180)) / 2);
-      const actCals = Number(actualCalories) || 0;
-      const actProt = Number(actualProtein) || 0;
-      const calAdherence = plannedCals > 0 ? Math.min(100, Math.round((actCals / plannedCals) * 100)) : 100;
-
-      const logDocRef = doc(db, 'dailyLogs', `${user.uid}_${logDate}`);
-      await setDoc(logDocRef, {
-        userId: user.uid,
-        date: logDate,
-        waterIntakeLiters: Number(waterIntake),
-        waterGoalLiters: 3.0,
-        totals: {
-          plannedCalories: plannedCals,
-          actualCalories: actCals,
-          plannedProtein: plannedProt,
-          actualProtein: actProt,
-          adherencePercentage: calAdherence
-        },
-        meals: Array.isArray(mealsList) && mealsList.length > 0
-          ? mealsList.map((m, idx) => {
-              if (idx === 0) return { ...m, planned: meal1Planned, actual: meal1Actual, status: meal1Status };
-              if (idx === 1) return { ...m, planned: meal2Planned, actual: meal2Actual, status: meal2Status };
-              return m;
-            })
-          : [
-              { mealName: t('dashboard.tracking.meal1', 'Meal 1'), planned: meal1Planned, actual: meal1Actual, status: meal1Status },
-              { mealName: t('dashboard.tracking.meal2', 'Meal 2'), planned: meal2Planned, actual: meal2Actual, status: meal2Status }
-            ],
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-
-      setLogMessage(t('dashboard.tracking.saveSuccess', 'Daily log saved successfully!'));
-      window.setTimeout(() => setLogMessage(''), 3000);
-    } catch (err) {
-      console.error('Error saving log:', err);
-      setLogMessage(t('admin.saveError', 'Failed to save daily log.'));
-    } finally {
-      setLogSaving(false);
-    }
-  }
 
   // Handle Submit Proposed Nutrition Plan
   async function handleSubmitProposedPlan(e) {
@@ -1969,7 +1868,7 @@ function ReservationRow({ reservation, t, onConfirm, onDelete, onReject }) {
         {reservation.notes && <p className="reservation-notes">{reservation.notes}</p>}
         {receiptUrl ? (
           <a href={receiptUrl} target="_blank" rel="noopener noreferrer" className="receipt-thumb-link">
-            <img src={receiptUrl} alt={t('admin.receipt')} className="receipt-thumb" />
+            <img src={receiptUrl} alt={t('admin.receipt')} className="receipt-thumb" loading="lazy" decoding="async" />
             <span>{t('admin.viewReceipt')}</span>
           </a>
         ) : (
@@ -2194,10 +2093,10 @@ function ResultSlotEditor({ form, index, live, onChange, onClear, onSave, t, upl
       </p>
       <div className="result-slot-previews">
         <div className="result-slot-preview">
-          {beforeUrl ? <img src={beforeUrl} alt={t('gallery.before')} /> : <span>{t('gallery.before')}</span>}
+          {beforeUrl ? <img src={beforeUrl} alt={t('gallery.before')} loading="lazy" decoding="async" /> : <span>{t('gallery.before')}</span>}
         </div>
         <div className="result-slot-preview">
-          {afterUrl ? <img src={afterUrl} alt={t('gallery.after')} /> : <span>{t('gallery.after')}</span>}
+          {afterUrl ? <img src={afterUrl} alt={t('gallery.after')} loading="lazy" decoding="async" /> : <span>{t('gallery.after')}</span>}
         </div>
       </div>
       <label>
@@ -2264,10 +2163,10 @@ function ClientPhotoEditor({ clients, form, live, onChange, onClear, onClientCha
           <p className="result-slot-title">{selectedClient?.displayName || selectedClient?.email || t('admin.clientPhotosEmpty', 'Choose a client')}</p>
           <div className="result-slot-previews client-photo-previews">
             <div className="result-slot-preview">
-              {beforeUrl ? <img src={beforeUrl} alt={t('gallery.before')} /> : <span>{t('gallery.before')}</span>}
+              {beforeUrl ? <img src={beforeUrl} alt={t('gallery.before')} loading="lazy" decoding="async" /> : <span>{t('gallery.before')}</span>}
             </div>
             <div className="result-slot-preview">
-              {afterUrl ? <img src={afterUrl} alt={t('gallery.after')} /> : <span>{t('gallery.after')}</span>}
+              {afterUrl ? <img src={afterUrl} alt={t('gallery.after')} loading="lazy" decoding="async" /> : <span>{t('gallery.after')}</span>}
             </div>
           </div>
         </div>
@@ -2295,10 +2194,74 @@ function ClientPhotoEditor({ clients, form, live, onChange, onClear, onClientCha
   );
 }
 
-function AdminPanel({ language, onGo, overrides, t }) {
+function AdminPanel({ cmsImages, language, onGo, overrides, t }) {
   const { isAdmin } = useAuth();
   const [adminTab, setAdminTab] = useState('overview');
   const [websiteTab, setWebsiteTab] = useState('home');
+
+  // CMS Image Management state
+  const [heroFile, setHeroFile] = useState(null);
+  const [uploadingHero, setUploadingHero] = useState(false);
+  const [heroStatus, setHeroStatus] = useState('');
+
+  const [aboutFile, setAboutFile] = useState(null);
+  const [uploadingAbout, setUploadingAbout] = useState(false);
+  const [aboutStatus, setAboutStatus] = useState('');
+
+  const liveHeroUrl = useStorageUrl(cmsImages?.heroImage);
+  const liveAboutUrl = useStorageUrl(cmsImages?.aboutImage);
+
+  async function handleSaveHeroImage(e) {
+    e.preventDefault();
+    if (!heroFile) return;
+    setUploadingHero(true);
+    setHeroStatus('');
+    try {
+      const storagePath = await uploadToCloudinary(heroFile, 'image', 'cms');
+      if (db) {
+        await setDoc(doc(db, 'websiteCMS', 'images'), { heroImage: storagePath, updatedAt: serverTimestamp() }, { merge: true });
+      }
+      setHeroStatus(t('admin.saved', 'Home hero image updated!'));
+      setHeroFile(null);
+    } catch (err) {
+      setHeroStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setUploadingHero(false);
+    }
+  }
+
+  async function handleResetHeroImage() {
+    if (!db) return;
+    if (!window.confirm(t('admin.websiteMgmt.confirmReset', 'Reset Home Hero Image to default coach photo?'))) return;
+    await setDoc(doc(db, 'websiteCMS', 'images'), { heroImage: null, updatedAt: serverTimestamp() }, { merge: true });
+    setHeroStatus(t('admin.saved', 'Reset to default image'));
+  }
+
+  async function handleSaveAboutImage(e) {
+    e.preventDefault();
+    if (!aboutFile) return;
+    setUploadingAbout(true);
+    setAboutStatus('');
+    try {
+      const storagePath = await uploadToCloudinary(aboutFile, 'image', 'cms');
+      if (db) {
+        await setDoc(doc(db, 'websiteCMS', 'images'), { aboutImage: storagePath, updatedAt: serverTimestamp() }, { merge: true });
+      }
+      setAboutStatus(t('admin.saved', 'About page image updated!'));
+      setAboutFile(null);
+    } catch (err) {
+      setAboutStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setUploadingAbout(false);
+    }
+  }
+
+  async function handleResetAboutImage() {
+    if (!db) return;
+    if (!window.confirm(t('admin.websiteMgmt.confirmReset', 'Reset About Page Image to default coach photo?'))) return;
+    await setDoc(doc(db, 'websiteCMS', 'images'), { aboutImage: null, updatedAt: serverTimestamp() }, { merge: true });
+    setAboutStatus(t('admin.saved', 'Reset to default image'));
+  }
   const [selectedClientId, setSelectedClientId] = useState(null);
   const [clientDetailTab, setClientDetailTab] = useState('overview');
 
@@ -2306,7 +2269,6 @@ function AdminPanel({ language, onGo, overrides, t }) {
   const [reservations, setReservations] = useState([]);
   const [expandedClient, setExpandedClient] = useState(null);
   const [clientProgress, setClientProgress] = useState({});
-  const [loadingProgress, setLoadingProgress] = useState(false);
   const liveResults = usePublicResults(fallbackTransformations);
   const [resultForms, setResultForms] = useState({
     result1: { caption: '', before: null, after: null },
@@ -2326,7 +2288,15 @@ function AdminPanel({ language, onGo, overrides, t }) {
     setCaptionsSeeded(true);
   }, [liveResults, captionsSeeded]);
   const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', packageId: 'momentum', file: null });
-  const [packageForm, setPackageForm] = useState({ id: 'momentum', price: 4500, originalPrice: '', enName: 'Momentum', arName: 'Momentum' });
+  const [packageForm, setPackageForm] = useState({
+    id: 'momentum',
+    price: 4500,
+    originalPrice: 5500,
+    isManualDiscount: false,
+    manualDiscount: '',
+    enName: 'Momentum',
+    arName: 'Momentum'
+  });
   const [nutritionForm, setNutritionForm] = useState({ clientId: '', body: '' });
   const [nutritionStatus, setNutritionStatus] = useState('');
   const [clientPhotoForm, setClientPhotoForm] = useState({ clientId: '', caption: '', before: null, after: null });
@@ -2340,7 +2310,6 @@ function AdminPanel({ language, onGo, overrides, t }) {
   const [uploadingTasks, setUploadingTasks] = useState({});
   const [adminVideos, setAdminVideos] = useState([]);
   const [adminProposedPlans, setAdminProposedPlans] = useState([]);
-  const [proposedPlanStatus, setProposedPlanStatus] = useState('');
 
   function setTaskUploading(taskId, isUploading) {
     setUploadingTasks((current) => {
@@ -2399,7 +2368,7 @@ function AdminPanel({ language, onGo, overrides, t }) {
 
   async function approveProposedPlan(plan) {
     if (!db || !plan.userId) return;
-    setProposedPlanStatus('');
+    setStatus('');
     try {
       // Write to official client nutrition plan doc
       await setDoc(doc(db, 'nutritionPlans', plan.userId), {
@@ -2414,24 +2383,24 @@ function AdminPanel({ language, onGo, overrides, t }) {
       });
 
       setAdminProposedPlans((prev) => prev.map((p) => p.id === plan.id ? { ...p, status: 'approved' } : p));
-      setProposedPlanStatus(t('admin.saved', 'Progress saved'));
+      setStatus(t('admin.saved', 'Progress saved'));
     } catch (err) {
-      setProposedPlanStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
     }
   }
 
   async function rejectProposedPlan(plan) {
     if (!db || !plan.id) return;
-    setProposedPlanStatus('');
+    setStatus('');
     try {
       await updateDoc(doc(db, 'proposedPlans', plan.id), {
         status: 'rejected',
         updatedAt: serverTimestamp()
       });
       setAdminProposedPlans((prev) => prev.map((p) => p.id === plan.id ? { ...p, status: 'rejected' } : p));
-      setProposedPlanStatus(t('admin.saved', 'Progress saved'));
+      setStatus(t('admin.saved', 'Progress saved'));
     } catch (err) {
-      setProposedPlanStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
     }
   }
 
@@ -2478,27 +2447,14 @@ function AdminPanel({ language, onGo, overrides, t }) {
     }
     setExpandedClient(client.id);
     if (clientProgress[client.id] || !db) return;
-    setLoadingProgress(true);
     try {
       const snapshot = await getDocs(query(collection(db, 'progress'), where('userId', '==', client.id)));
       const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
       rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
       setClientProgress((current) => ({ ...current, [client.id]: rows }));
-    } finally {
-      setLoadingProgress(false);
+    } catch (err) {
+      console.warn('Error fetching client progress:', err);
     }
-  }
-
-  if (!isAdmin) {
-    return (
-      <main className="section admin-view">
-        <div className="guard-panel">
-          <Shield size={30} />
-          <h1>{t('admin.title')}</h1>
-          <p>{t('admin.guard')}</p>
-        </div>
-      </main>
-    );
   }
 
   async function uploadFile(file, resourceType, folder) {
@@ -2618,12 +2574,21 @@ function AdminPanel({ language, onGo, overrides, t }) {
   async function savePackage(event) {
     event.preventDefault();
     setPackageStatus('');
+    const computedDiscount = calcPackageDiscount(
+      packageForm.originalPrice,
+      packageForm.price,
+      packageForm.isManualDiscount,
+      packageForm.manualDiscount
+    );
     if (db) {
       await setDoc(
         doc(db, 'packages', packageForm.id),
         {
           price: Number(packageForm.price),
           originalPrice: packageForm.originalPrice === '' ? null : Number(packageForm.originalPrice),
+          isManualDiscount: Boolean(packageForm.isManualDiscount),
+          manualDiscount: packageForm.isManualDiscount ? Number(packageForm.manualDiscount) : null,
+          discountPercentage: computedDiscount,
           translations: {
             en: { name: packageForm.enName },
             ar: { name: packageForm.arName }
@@ -2643,6 +2608,8 @@ function AdminPanel({ language, onGo, overrides, t }) {
       id,
       price: override?.price ?? base?.price ?? 0,
       originalPrice: override && Object.prototype.hasOwnProperty.call(override, 'originalPrice') ? override.originalPrice || '' : base?.originalPrice ?? '',
+      isManualDiscount: Boolean(override?.isManualDiscount),
+      manualDiscount: override?.manualDiscount ?? '',
       enName: override?.translations?.en?.name || enTranslations.packages.items[id]?.name || '',
       arName: override?.translations?.ar?.name || arTranslations.packages.items[id]?.name || ''
     });
@@ -2876,19 +2843,34 @@ function AdminPanel({ language, onGo, overrides, t }) {
       });
     });
     setNotifications(derived);
-  }, [reservations, adminProposedPlans, clients]);
+  }, [reservations, adminProposedPlans, clients, t]);
 
   const unreadNotifications = notifications.filter((n) => !readNotificationIds.includes(n.id));
 
   const navTabs = [
     ['overview', t('admin.nav.overview', 'Overview'), <LayoutDashboard key="ov" size={16} />],
-    ['website', t('admin.nav.website', 'Website Management'), <Globe2 key="web" size={16} />],
-    ['clients', t('admin.nav.clients', 'Client Management'), <UserRound key="cl" size={16} />],
-    ['subscriptions', t('admin.nav.subscriptions', 'Subscriptions & Payments'), <CircleDollarSign key="sub" size={16} />],
+    ['website', t('admin.nav.website', 'Website / CMS'), <Globe2 key="web" size={16} />],
+    ['clients', t('admin.nav.clients', 'Clients'), <UserRound key="cl" size={16} />],
+    ['subscriptions', t('admin.nav.subscriptions', 'Packages & Subscriptions'), <CircleDollarSign key="sub" size={16} />],
+    ['nutrition', t('admin.nav.nutrition', 'Nutrition'), <Apple key="nu" size={16} />],
+    ['progress', t('admin.nav.progress', 'Progress & Analytics'), <BarChart3 key="pr" size={16} />],
+    ['videos', t('admin.nav.videos', 'Videos / Media'), <Video key="vid" size={16} />],
     ['requests', t('admin.nav.requests', 'Requests / Inbox'), <Send key="req" size={16} />],
-    ['videos', t('admin.nav.videos', 'Workout Videos'), <Video key="vid" size={16} />],
-    ['notifications', t('admin.nav.notifications', 'Notifications'), <Sparkles key="notif" size={16} />]
+    ['notifications', t('admin.nav.notifications', 'Notifications'), <Sparkles key="notif" size={16} />],
+    ['settings', t('admin.nav.settings', 'Settings'), <Bot key="st" size={16} />]
   ];
+
+  if (!isAdmin) {
+    return (
+      <main className="section admin-view">
+        <div className="guard-panel">
+          <Shield size={30} />
+          <h1>{t('admin.title')}</h1>
+          <p>{t('admin.guard')}</p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="section admin-view">
@@ -3433,53 +3415,123 @@ function AdminPanel({ language, onGo, overrides, t }) {
           </nav>
 
           {websiteTab === 'home' && (
-            <section className="tool-panel wide">
-              <div className="panel-title">
-                <Globe2 size={20} />
-                <h2>{t('admin.websiteMgmt.heroTitle', 'Homepage Hero Content')}</h2>
-              </div>
-              <p className="admin-hint">Edit the primary headline, hero text, and call-to-action displayed on the public landing page.</p>
-              <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
-                <label>
-                  {t('admin.websiteMgmt.heroText', 'Hero Title')}
-                  <input defaultValue={t('hero.title')} />
-                </label>
-                <label>
-                  {t('admin.websiteMgmt.heroSubtext', 'Hero Supporting Text')}
-                  <textarea rows={3} defaultValue={t('hero.body')} />
-                </label>
-                <label>
-                  {t('admin.websiteMgmt.ctaText', 'Call-To-Action Text')}
-                  <input defaultValue={t('hero.primary')} />
-                </label>
-                <button className="primary-action compact" type="submit">
-                  <Save size={18} /> {t('admin.save')}
-                </button>
-              </form>
-            </section>
+            <div className="dashboard-grid">
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <Globe2 size={20} />
+                  <h2>{t('admin.websiteMgmt.heroImageTitle', '1. HOME HERO IMAGE')}</h2>
+                </div>
+                <p className="admin-hint">{t('admin.websiteMgmt.heroImageHint', 'Independent management for the primary image displayed in the landing page hero section.')}</p>
+                <div className="client-photo-editor">
+                  <div className="client-photo-card">
+                    <p className="result-slot-title">{t('admin.websiteMgmt.currentImage', 'Current Hero Image')}</p>
+                    <div className="result-slot-preview" style={{ aspectRatio: '4/3', width: '100%', maxWidth: '320px' }}>
+                      {liveHeroUrl ? <img src={liveHeroUrl} alt="Hero Preview" loading="lazy" decoding="async" /> : <img src={coachPhoto} alt="Hero Default" loading="lazy" decoding="async" />}
+                    </div>
+                  </div>
+                  <form className="admin-form" onSubmit={handleSaveHeroImage}>
+                    <label>
+                      {t('admin.websiteMgmt.uploadNewHero', 'Upload / Replace Hero Image')}
+                      <input type="file" accept="image/*" onChange={(e) => setHeroFile(e.target.files?.[0] || null)} />
+                    </label>
+                    <div className="result-slot-actions">
+                      <button className="primary-action compact" type="submit" disabled={!heroFile || uploadingHero}>
+                        <Upload size={18} />
+                        {uploadingHero ? t('admin.uploading') : t('admin.save', 'Save Hero Image')}
+                      </button>
+                      {cmsImages?.heroImage && (
+                        <button className="icon-button danger" type="button" onClick={handleResetHeroImage}>
+                          <Trash2 size={16} /> {t('admin.websiteMgmt.resetToDefault', 'Reset to Default')}
+                        </button>
+                      )}
+                    </div>
+                    {heroStatus && <p className="form-status">{heroStatus}</p>}
+                  </form>
+                </div>
+              </section>
+
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <Globe2 size={20} />
+                  <h2>{t('admin.websiteMgmt.heroTitle', 'Homepage Hero Text Content')}</h2>
+                </div>
+                <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
+                  <label>
+                    {t('admin.websiteMgmt.heroText', 'Hero Title')}
+                    <input defaultValue={t('hero.title')} />
+                  </label>
+                  <label>
+                    {t('admin.websiteMgmt.heroSubtext', 'Hero Supporting Text')}
+                    <textarea rows={3} defaultValue={t('hero.body')} />
+                  </label>
+                  <label>
+                    {t('admin.websiteMgmt.ctaText', 'Call-To-Action Text')}
+                    <input defaultValue={t('hero.primary')} />
+                  </label>
+                  <button className="primary-action compact" type="submit">
+                    <Save size={18} /> {t('admin.save')}
+                  </button>
+                </form>
+              </section>
+            </div>
           )}
 
           {websiteTab === 'about' && (
-            <section className="tool-panel wide">
-              <div className="panel-title">
-                <UserRound size={20} />
-                <h2>{t('admin.websiteMgmt.aboutTitle', 'About Section Content')}</h2>
-              </div>
-              <p className="admin-hint">Update Coach Malek's biography, coaching philosophy, and stats displayed in the About section.</p>
-              <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
-                <label>
-                  {t('admin.websiteMgmt.aboutText', 'About Main Body')}
-                  <textarea rows={5} defaultValue={t('about.body')} />
-                </label>
-                <label>
-                  {t('admin.websiteMgmt.coachInfo', 'Coach Quote / Philosophy')}
-                  <textarea rows={3} defaultValue={t('about.quote')} />
-                </label>
-                <button className="primary-action compact" type="submit">
-                  <Save size={18} /> {t('admin.save')}
-                </button>
-              </form>
-            </section>
+            <div className="dashboard-grid">
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <UserRound size={20} />
+                  <h2>{t('admin.websiteMgmt.aboutImageTitle', '2. ABOUT PAGE IMAGE')}</h2>
+                </div>
+                <p className="admin-hint">{t('admin.websiteMgmt.aboutImageHint', 'Independent management for the coach portrait image in the About section.')}</p>
+                <div className="client-photo-editor">
+                  <div className="client-photo-card">
+                    <p className="result-slot-title">{t('admin.websiteMgmt.currentImage', 'Current About Image')}</p>
+                    <div className="result-slot-preview" style={{ aspectRatio: '4/5', width: '100%', maxWidth: '280px' }}>
+                      {liveAboutUrl ? <img src={liveAboutUrl} alt="About Preview" loading="lazy" decoding="async" /> : <img src={coachPhoto} alt="About Default" loading="lazy" decoding="async" />}
+                    </div>
+                  </div>
+                  <form className="admin-form" onSubmit={handleSaveAboutImage}>
+                    <label>
+                      {t('admin.websiteMgmt.uploadNewAbout', 'Upload / Replace About Image')}
+                      <input type="file" accept="image/*" onChange={(e) => setAboutFile(e.target.files?.[0] || null)} />
+                    </label>
+                    <div className="result-slot-actions">
+                      <button className="primary-action compact" type="submit" disabled={!aboutFile || uploadingAbout}>
+                        <Upload size={18} />
+                        {uploadingAbout ? t('admin.uploading') : t('admin.save', 'Save About Image')}
+                      </button>
+                      {cmsImages?.aboutImage && (
+                        <button className="icon-button danger" type="button" onClick={handleResetAboutImage}>
+                          <Trash2 size={16} /> {t('admin.websiteMgmt.resetToDefault', 'Reset to Default')}
+                        </button>
+                      )}
+                    </div>
+                    {aboutStatus && <p className="form-status">{aboutStatus}</p>}
+                  </form>
+                </div>
+              </section>
+
+              <section className="tool-panel wide">
+                <div className="panel-title">
+                  <UserRound size={20} />
+                  <h2>{t('admin.websiteMgmt.aboutTitle', 'About Section Text Content')}</h2>
+                </div>
+                <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
+                  <label>
+                    {t('admin.websiteMgmt.aboutText', 'About Main Body')}
+                    <textarea rows={5} defaultValue={t('about.body')} />
+                  </label>
+                  <label>
+                    {t('admin.websiteMgmt.coachInfo', 'Coach Quote / Philosophy')}
+                    <textarea rows={3} defaultValue={t('about.quote')} />
+                  </label>
+                  <button className="primary-action compact" type="submit">
+                    <Save size={18} /> {t('admin.save')}
+                  </button>
+                </form>
+              </section>
+            </div>
           )}
 
           {websiteTab === 'packages' && (
@@ -3507,6 +3559,45 @@ function AdminPanel({ language, onGo, overrides, t }) {
                   {t('admin.originalPriceLabel')}
                   <input type="number" value={packageForm.originalPrice} onChange={(event) => setPackageForm({ ...packageForm, originalPrice: event.target.value })} />
                 </label>
+
+                <div className="discount-indicator-card">
+                  <div>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--muted)', display: 'block' }}>
+                      {t('admin.packageDiscountLabel', 'Calculated Discount Percentage')}
+                    </span>
+                    <strong className="discount-value">{calcPackageDiscount(packageForm.originalPrice, packageForm.price, packageForm.isManualDiscount, packageForm.manualDiscount)}% OFF</strong>
+                  </div>
+                  <span className={`status-badge ${packageForm.isManualDiscount ? 'manual' : 'auto'}`}>
+                    {packageForm.isManualDiscount
+                      ? t('admin.manualOverride', 'Manual Override')
+                      : t('admin.automaticCalc', 'Automatic')}
+                  </span>
+                </div>
+
+                <label className="checkbox-field-label" style={{ fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={packageForm.isManualDiscount}
+                    onChange={(e) => setPackageForm({ ...packageForm, isManualDiscount: e.target.checked })}
+                    style={{ width: 'auto', minHeight: 'auto' }}
+                  />
+                  <span>{t('admin.enableManualDiscount', 'Override calculated discount percentage manually')}</span>
+                </label>
+
+                {packageForm.isManualDiscount && (
+                  <label>
+                    {t('admin.manualDiscountLabel', 'Custom Discount Percentage (0 - 100%)')}
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={packageForm.manualDiscount}
+                      onChange={(e) => setPackageForm({ ...packageForm, manualDiscount: e.target.value })}
+                      placeholder="e.g. 25"
+                    />
+                  </label>
+                )}
+
                 <label>
                   {t('admin.nameEnLabel')}
                   <input value={packageForm.enName} onChange={(event) => setPackageForm({ ...packageForm, enName: event.target.value })} />
@@ -3556,6 +3647,85 @@ function AdminPanel({ language, onGo, overrides, t }) {
         <div className="dashboard-grid">
           <section className="tool-panel wide">
             <div className="panel-title">
+              <Flame size={20} />
+              <h2>{t('admin.packages', 'Packages & Subscriptions')}</h2>
+            </div>
+            <form className="admin-form" onSubmit={savePackage}>
+              <label>
+                {t('admin.selectPackage')}
+                <select value={packageForm.id} onChange={(event) => selectPackage(event.target.value)}>
+                  {packages.map((pkg) => (
+                    <option key={pkg.id} value={pkg.id}>
+                      {getPackageText(t, pkg.id, overrides, language).name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t('admin.priceLabel')}
+                <input type="number" value={packageForm.price} onChange={(event) => setPackageForm({ ...packageForm, price: event.target.value })} />
+              </label>
+              <label>
+                {t('admin.originalPriceLabel')}
+                <input type="number" value={packageForm.originalPrice} onChange={(event) => setPackageForm({ ...packageForm, originalPrice: event.target.value })} />
+              </label>
+
+              <div className="discount-indicator-card">
+                <div>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--muted)', display: 'block' }}>
+                    {t('admin.packageDiscountLabel', 'Calculated Discount Percentage')}
+                  </span>
+                  <strong className="discount-value">{calcPackageDiscount(packageForm.originalPrice, packageForm.price, packageForm.isManualDiscount, packageForm.manualDiscount)}% OFF</strong>
+                </div>
+                <span className={`status-badge ${packageForm.isManualDiscount ? 'manual' : 'auto'}`}>
+                  {packageForm.isManualDiscount
+                    ? t('admin.manualOverride', 'Manual Override')
+                    : t('admin.automaticCalc', 'Automatic')}
+                </span>
+              </div>
+
+              <label className="checkbox-field-label" style={{ fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={packageForm.isManualDiscount}
+                  onChange={(e) => setPackageForm({ ...packageForm, isManualDiscount: e.target.checked })}
+                  style={{ width: 'auto', minHeight: 'auto' }}
+                />
+                <span>{t('admin.enableManualDiscount', 'Override calculated discount percentage manually')}</span>
+              </label>
+
+              {packageForm.isManualDiscount && (
+                <label>
+                  {t('admin.manualDiscountLabel', 'Custom Discount Percentage (0 - 100%)')}
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={packageForm.manualDiscount}
+                    onChange={(e) => setPackageForm({ ...packageForm, manualDiscount: e.target.value })}
+                    placeholder="e.g. 25"
+                  />
+                </label>
+              )}
+
+              <label>
+                {t('admin.nameEnLabel')}
+                <input value={packageForm.enName} onChange={(event) => setPackageForm({ ...packageForm, enName: event.target.value })} />
+              </label>
+              <label>
+                {t('admin.nameArLabel')}
+                <input value={packageForm.arName} onChange={(event) => setPackageForm({ ...packageForm, arName: event.target.value })} />
+              </label>
+              <button className="primary-action compact" type="submit">
+                <Save size={18} />
+                {t('admin.save')}
+              </button>
+              {packageStatus && <p className="form-status">{packageStatus}</p>}
+            </form>
+          </section>
+
+          <section className="tool-panel wide">
+            <div className="panel-title">
               <CircleDollarSign size={20} />
               <h2>{t('admin.reservations')}</h2>
             </div>
@@ -3568,6 +3738,222 @@ function AdminPanel({ language, onGo, overrides, t }) {
                 ))}
               </div>
             )}
+          </section>
+        </div>
+      )}
+
+      {adminTab === 'nutrition' && (
+        <div className="dashboard-grid">
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <Apple size={20} />
+              <h2>{t('admin.nutrition', 'Nutrition Plans Management')}</h2>
+            </div>
+            <label>
+              {t('admin.selectClient', 'Select a client...')}
+              <select
+                value={nutritionForm.clientId}
+                onChange={(e) => loadClientPlan(e.target.value)}
+              >
+                <option value="">{t('admin.selectClient', 'Select a client...')}</option>
+                {clients.map((client) => (
+                  <option key={client.id} value={client.id}>
+                    {client.displayName || client.email || t('admin.unknownClient')}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {nutritionForm.clientId && (
+              <form className="admin-form" onSubmit={saveNutritionPlan} style={{ marginTop: '1rem' }}>
+                <textarea
+                  placeholder={t('admin.nutritionPlaceholder')}
+                  value={nutritionForm.body}
+                  onChange={(event) => setNutritionForm({ ...nutritionForm, body: event.target.value })}
+                  rows={8}
+                />
+                <div className="result-slot-actions">
+                  <button className="primary-action compact" type="submit">
+                    <Save size={18} /> {t('admin.save')}
+                  </button>
+                  <button className="icon-button danger" type="button" onClick={clearNutritionPlan} title={t('admin.clearPlan')}>
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+                {nutritionStatus && <p className="form-status">{nutritionStatus}</p>}
+              </form>
+            )}
+          </section>
+
+          {pendingProposedPlans.length > 0 && (
+            <section className="tool-panel wide">
+              <div className="panel-title">
+                <Send size={20} />
+                <h2>{t('admin.proposedPlans', 'Proposed Nutrition Plans Review')}</h2>
+              </div>
+              <div className="requests-inbox-list">
+                {pendingProposedPlans.map((plan) => (
+                  <div key={plan.id} className="request-inbox-card">
+                    <div className="request-head">
+                      <span className="request-type-tag plan">{t('admin.requestsInbox.types.proposed_plan', 'Meal Plan Variation Request')}</span>
+                      <strong className="request-client-name">{plan.userName || 'Client'}</strong>
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={plan.proposedBody || plan.body || ''}
+                      onChange={(e) => updateProposedPlanBody(plan.id, e.target.value)}
+                    />
+                    <div className="result-slot-actions">
+                      <button type="button" className="primary-action compact" onClick={() => approveProposedPlan(plan)}>
+                        <Check size={18} /> {t('admin.approvePlan', 'Approve & Activate')}
+                      </button>
+                      <button type="button" className="icon-button danger" onClick={() => rejectProposedPlan(plan)}>
+                        <X size={18} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {adminTab === 'progress' && (
+        <div className="dashboard-grid">
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <BarChart3 size={20} />
+              <h2>{t('admin.chart', 'Progress & Analytics Management')}</h2>
+            </div>
+            <label>
+              {t('admin.selectClient', 'Select a client...')}
+              <select
+                value={chartForm.clientId}
+                onChange={(e) => loadClientChart(e.target.value)}
+              >
+                <option value="">{t('admin.selectClient', 'Select a client...')}</option>
+                {clients.map((client) => (
+                  <option key={client.id} value={client.id}>
+                    {client.displayName || client.email || t('admin.unknownClient')}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {chartForm.clientId && (
+              <form className="admin-form" onSubmit={saveChart} style={{ marginTop: '1rem' }}>
+                <label>
+                  {t('admin.chartLabel')}
+                  <input value={chartForm.title} onChange={(event) => setChartForm({ ...chartForm, title: event.target.value })} />
+                </label>
+                <div className="metric-preset-bar">
+                  {metricPresets.map((preset) => (
+                    <button type="button" key={preset.id} onClick={() => addChartMetric(preset.id)} style={{ '--metric-color': preset.color }}>
+                      <Plus size={14} />
+                      {t(preset.labelKey)}
+                    </button>
+                  ))}
+                </div>
+                <div className="metric-editor-list">
+                  {chartForm.metrics.map((metric, metricIndex) => (
+                    <article className="metric-editor" key={metric.id || metricIndex} style={{ '--metric-color': metric.color }}>
+                      <div className="metric-editor-head">
+                        <strong>{metric.label || t('admin.chartMetric')}</strong>
+                        <button className="icon-button danger" type="button" onClick={() => removeChartMetric(metricIndex)} title={t('admin.removeMetric')}>
+                          <X size={16} />
+                        </button>
+                      </div>
+                      <div className="metric-editor-fields">
+                        <label>
+                          {t('admin.chartMetric')}
+                          <input value={metric.label} onChange={(event) => updateChartMetric(metricIndex, { label: event.target.value })} />
+                        </label>
+                        <label>
+                          {t('admin.chartUnit')}
+                          <input value={metric.unit} onChange={(event) => updateChartMetric(metricIndex, { unit: event.target.value })} />
+                        </label>
+                        <label>
+                          {t('admin.chartGoal')}
+                          <input type="number" inputMode="decimal" value={metric.goal} onChange={(event) => updateChartMetric(metricIndex, { goal: event.target.value })} />
+                        </label>
+                      </div>
+                      <div className="chart-points">
+                        {metric.points.map((point, pointIndex) => (
+                          <div className="chart-point-row" key={pointIndex}>
+                            <span className="chart-point-index">{pointIndex + 1}</span>
+                            <input
+                              aria-label={t('admin.chartDate')}
+                              placeholder={t('admin.chartDate')}
+                              value={point.date}
+                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'date', event.target.value)}
+                            />
+                            <input
+                              aria-label={t('admin.chartValue')}
+                              placeholder={t('admin.chartValue')}
+                              inputMode="decimal"
+                              type="number"
+                              value={point.value}
+                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'value', event.target.value)}
+                            />
+                            <input
+                              aria-label={t('admin.chartNote')}
+                              placeholder={t('admin.chartNote')}
+                              value={point.note || ''}
+                              onChange={(event) => updateChartPoint(metricIndex, pointIndex, 'note', event.target.value)}
+                            />
+                            <button className="icon-button danger" type="button" onClick={() => removeChartPoint(metricIndex, pointIndex)}>
+                              <X size={16} />
+                            </button>
+                          </div>
+                        ))}
+                        <button className="switch-button" type="button" onClick={() => addChartPoint(metricIndex)}>
+                          <Plus size={16} />
+                          {t('admin.chartAddPoint')}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+                <ProgressChart chart={{ title: chartForm.title, metrics: chartForm.metrics }} language={language} t={t} />
+                <button className="primary-action compact" type="submit" disabled={chartSaving}>
+                  <Save size={18} />
+                  {chartSaving ? t('admin.chartSaving', 'Saving...') : t('admin.save')}
+                </button>
+                {chartStatus && <p className="form-status">{chartStatus}</p>}
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+
+      {adminTab === 'settings' && (
+        <div className="dashboard-grid">
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <Bot size={20} />
+              <h2>{t('admin.aiAdmin.title', 'AI Coach & System Settings')}</h2>
+            </div>
+            <p className="admin-hint">{t('admin.aiAdmin.subtitle', 'Configure daily question limits and monitor system settings.')}</p>
+            <form
+              className="admin-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!db) return;
+                const fd = new FormData(e.target);
+                const limitVal = Number(fd.get('globalDailyLimit')) || 10;
+                await setDoc(doc(db, 'systemSettings', 'aiConfig'), { globalDailyLimit: limitVal, updatedAt: serverTimestamp() }, { merge: true });
+                setStatus(t('admin.saved'));
+              }}
+            >
+              <label>
+                {t('admin.aiAdmin.setDailyLimit', 'Default Daily Question Limit')}
+                <input name="globalDailyLimit" type="number" defaultValue={10} min={1} max={100} />
+              </label>
+              <button className="primary-action compact" type="submit">
+                <Save size={18} /> {t('admin.save', 'Save Settings')}
+              </button>
+            </form>
           </section>
         </div>
       )}

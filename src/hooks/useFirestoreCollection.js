@@ -14,6 +14,22 @@ import {
 // Live-syncs admin-edited price/name overrides for the 3 packages.
 // Falls back to an empty object (meaning "use the defaults") if
 // Firebase isn't configured or nothing has been edited yet.
+export function useCMSContent(fallback = {}) {
+  const [cmsData, setCmsData] = useState(fallback);
+
+  useEffect(() => {
+    if (!db) return undefined;
+    const unsubscribe = onSnapshot(doc(db, 'websiteCMS', 'images'), (snapshot) => {
+      if (snapshot.exists()) {
+        setCmsData(snapshot.data());
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  return cmsData;
+}
+
 export function usePackageOverrides() {
   const [overrides, setOverrides] = useState({});
 

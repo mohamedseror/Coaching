@@ -61,6 +61,7 @@
     "title": "اختار مستوى الدعم المناسب للمرحلة التي تعيشها الآن.",
     "monthly": "شهريًا",
     "popular": "الأكثر طلبًا",
+    "off": "خصم",
     "cta": "ابدأ الحجز",
     "items": {
       "foundation": {
@@ -457,12 +458,15 @@
     "guard": "أدوات الإدارة متاحة فقط لحساب مالك الإداري.",
     "nav": {
       "overview": "نظرة عامة",
-      "website": "إدارة المحتوى والموقع",
-      "clients": "إدارة العملاء",
-      "subscriptions": "الاشتراكات والمدفوعات",
-      "requests": "الطلبات والوارد",
+      "website": "الموقع والوسائط",
+      "clients": "دليل العملاء",
+      "subscriptions": "الباقات والاشتراكات",
+      "nutrition": "الخطط الغذائية",
+      "progress": "التحليلات والتقدم",
       "videos": "فيديوهات التمارين",
-      "notifications": "التنبيهات والإشعارات"
+      "requests": "الطلبات والوارد",
+      "notifications": "التنبيهات للإدارة",
+      "settings": "الإعدادات والنظام"
     },
     "overview": {
       "title": "لوحة تحكم كابتن مالك",
@@ -614,6 +618,11 @@
     "clientName": "اسم العميل",
     "duration": "المدة",
     "durationPlaceholder": "مثال: 12 أسبوع",
+    "packageDiscountLabel": "نسبة الخصم المحسوبة",
+    "manualOverride": "تعديل يدوي",
+    "automaticCalc": "حساب تلقائي",
+    "enableManualDiscount": "تعديل نسبة الخصم يدوياً بدلاً من الحساب التلقائي",
+    "manualDiscountLabel": "نسبة الخصم اليدوية (0 - 100%)",
     "package": "الباقة",
     "category": "التصنيف",
     "categoryPlaceholder": "مثال: قوة، مرونة، تغذية",

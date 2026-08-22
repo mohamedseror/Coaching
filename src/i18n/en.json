@@ -72,6 +72,7 @@
     "title": "Pick the level of support that matches the season you are in.",
     "monthly": "per month",
     "popular": "Most Popular",
+    "off": "OFF",
     "cta": "Start checkout",
     "items": {
       "foundation": {
@@ -479,12 +480,15 @@
     "guard": "Admin tools are available only to Malek's admin account.",
     "nav": {
       "overview": "Overview",
-      "website": "Website Management",
-      "clients": "Client Management",
-      "subscriptions": "Subscriptions & Payments",
+      "website": "Website / CMS",
+      "clients": "Clients",
+      "subscriptions": "Packages & Subscriptions",
+      "nutrition": "Nutrition",
+      "progress": "Progress & Analytics",
+      "videos": "Videos / Media",
       "requests": "Requests / Inbox",
-      "videos": "Workout Videos",
-      "notifications": "Notifications"
+      "notifications": "Notifications",
+      "settings": "Settings"
     },
     "overview": {
       "title": "Admin Dashboard",
@@ -645,6 +649,11 @@
     "clientName": "Client name",
     "duration": "Duration",
     "durationPlaceholder": "e.g. 12 weeks",
+    "packageDiscountLabel": "Calculated Discount Percentage",
+    "manualOverride": "Manual Override",
+    "automaticCalc": "Automatic",
+    "enableManualDiscount": "Override calculated discount percentage manually",
+    "manualDiscountLabel": "Custom Discount Percentage (0 - 100%)",
     "package": "Package",
     "category": "Category",
     "categoryPlaceholder": "e.g. Strength, Mobility, Nutrition",

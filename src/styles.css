@@ -183,6 +183,8 @@ a {
 
 .app-shell {
   min-height: 100vh;
+  overflow-x: hidden;
+  width: 100%;
   background:
     linear-gradient(135deg, rgba(168, 146, 84, 0.05), transparent 36%),
     var(--mist);
@@ -1518,7 +1520,9 @@ blockquote {
   width: 100%;
   max-width: 1080px;
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
+  border-radius: var(--radius-lg);
   background: var(--paper);
   border: 1px solid rgba(18, 60, 58, 0.16);
   box-shadow: 0 32px 90px rgba(10, 20, 19, 0.35);
@@ -3810,6 +3814,207 @@ textarea::placeholder {
   outline: none;
   border-color: var(--brass);
   box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* ================= Package Discount Badges & Indicators ================= */
+.discount-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(101, 114, 74, 0.18);
+  color: var(--moss);
+  font-size: 0.8rem;
+  font-weight: 800;
+  border: 1px solid rgba(101, 114, 74, 0.3);
+}
+
+:root[data-theme='dark'] .discount-badge {
+  background: rgba(183, 199, 127, 0.2);
+  color: #c8dc8b;
+  border-color: rgba(183, 199, 127, 0.35);
+}
+
+.discount-indicator-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--panel-muted);
+  margin-block: 8px;
+  width: 100%;
+}
+
+.discount-indicator-card strong.discount-value {
+  font-size: 1.4rem;
+  color: var(--deep);
+}
+
+:root[data-theme='dark'] .discount-indicator-card strong.discount-value {
+  color: var(--brass);
+}
+
+.status-badge.auto {
+  background: rgba(18, 60, 58, 0.12);
+  color: var(--deep);
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.status-badge.manual {
+  background: rgba(168, 146, 84, 0.18);
+  color: var(--brass);
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+/* ================= Admin & Dashboard Responsive Refinements ================= */
+.client-search-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-block-end: 1rem;
+  width: 100%;
+}
+
+.client-search-input {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.filter-select {
+  flex: 0 1 180px;
+  min-width: 140px;
+}
+
+.urgent-alerts-list,
+.requests-inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.urgent-alert-item,
+.request-inbox-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  border-radius: var(--radius-md);
+  border-inline-start: 4px solid var(--brass);
+}
+
+.urgent-alert-item.read {
+  opacity: 0.72;
+  border-inline-start-color: var(--line);
+}
+
+.alert-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(18, 60, 58, 0.12);
+  color: var(--deep);
+  flex-shrink: 0;
+}
+
+.alert-badge.reservation {
+  background: rgba(168, 146, 84, 0.18);
+  color: var(--brass);
+}
+
+.alert-badge.plan {
+  background: rgba(101, 114, 74, 0.18);
+  color: var(--moss);
+}
+
+.alert-details {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.alert-details strong {
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+
+.alert-details p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.request-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.request-type-tag {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: rgba(18, 60, 58, 0.12);
+  color: var(--deep);
+}
+
+.request-type-tag.reservation {
+  background: rgba(168, 146, 84, 0.18);
+  color: var(--brass);
+}
+
+.request-type-tag.plan {
+  background: rgba(101, 114, 74, 0.18);
+  color: var(--moss);
+}
+
+.request-client-name {
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.request-body-text {
+  margin: 0;
+  width: 100%;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: var(--white);
+  font-size: 0.72rem;
+  font-weight: 800;
+  margin-inline-start: 4px;
 }
 
 /* ================= Dashboard Reorganization & Tabbed Layout ================= */

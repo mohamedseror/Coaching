@@ -7,17 +7,13 @@ import {
   Plus,
   Trash2,
   Save,
-  Check,
   AlertTriangle,
   Dumbbell,
-  Moon,
-  Footprints,
-  Activity,
-  FileText
+  Activity
 } from 'lucide-react';
-import { MEALS, EXTRAS, CALREF } from '../data/referenceFoods.js';
-import { calculateDailyTotals, getMealOption, getExtraOption } from '../utils/foodStore.js';
-import { macroMismatch, macroHints } from '../utils/nutritionEngine.js';
+import { MEALS, EXTRAS } from '../data/referenceFoods.js';
+import { calculateDailyTotals, getExtraOption } from '../utils/foodStore.js';
+import { macroMismatch } from '../utils/nutritionEngine.js';
 import { doc, getDoc, setDoc, serverTimestamp } from '../firebase';
 
 export function DailyTrackerComponent({ db, profile, t, user }) {
@@ -29,7 +25,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
   // Daily Fields State (matching reference data structure)
   const [mealPicks, setMealPicks] = useState({ b: 0, bc: 0, s: 0, l: 0, cf: 0, pw: 0, nt: 0, d: 0 });
   const [selectedExtras, setSelectedExtras] = useState([]); // indices or objects
-  const [customFoods, setCustomFoods] = useState({ b: [], s: [], l: [], d: [], extras: [] });
+  const [customFoods] = useState({ b: [], s: [], l: [], d: [], extras: [] });
 
   // Activity & Health State
   const [waterCups, setWaterCups] = useState(8); // underlying 250ml cups (8 * 250ml = 2.0L)

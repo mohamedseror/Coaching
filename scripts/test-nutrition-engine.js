@@ -1,11 +1,10 @@
+/* global console */
 import assert from 'node:assert';
 import {
   calcTargets,
   rateBand,
   basisWeight,
   targetsMoved,
-  validProfile,
-  validTargets,
   macroHints,
   macroMismatch,
   project
