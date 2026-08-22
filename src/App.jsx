@@ -60,12 +60,14 @@ import {
 import { uploadToCloudinary } from './cloudinary.js';
 import { contactInfo, fallbackTransformations, fallbackVideos, packages, paymentDetails, paymentMethods, stats } from './data/content.js';
 import { useCMSContent, useFirestoreCollection, usePackageOverrides, usePublicResults, useStorageUrl } from './hooks/useFirestoreCollection.js';
+import { createNotification } from './hooks/useNotifications.js';
 import coachPhoto from './assets/coachPhoto.jpg';
 import enTranslations from './i18n/en.json';
 import arTranslations from './i18n/ar.json';
 import { PhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
 import { DailyTrackerComponent } from './components/DailyTrackerComponent.jsx';
+import { NotificationBell } from './components/NotificationBell.jsx';
 
 const formatEgp = (value, language) =>
   new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
@@ -329,6 +331,8 @@ function App() {
   const { t, language, dir, setLanguage } = useLanguage();
   const { user, isAdmin, logout } = useAuth();
   const [view, setView] = useState('home');
+  const [dashboardTab, setDashboardTab] = useState('overview');
+  const [adminTab, setAdminTab] = useState('overview');
   const [theme, setTheme] = useState(() => localStorage.getItem('elevate-theme') || 'light');
   const [selectedPackage, setSelectedPackage] = useState('momentum');
   const [authOpen, setAuthOpen] = useState(false);
@@ -403,6 +407,11 @@ function App() {
         onGo={goTo}
         onLanguage={setLanguage}
         onLogout={logout}
+        onNavigate={(targetView, targetTab) => {
+          goTo(targetView);
+          if (targetView === 'dashboard' && targetTab) setDashboardTab(targetTab);
+          if (targetView === 'admin' && targetTab) setAdminTab(targetTab);
+        }}
         onTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
         t={t}
         theme={theme}
@@ -411,9 +420,9 @@ function App() {
       />
 
       {view === 'dashboard' ? (
-        <Dashboard t={t} language={language} onGo={goTo} />
+        <Dashboard t={t} language={language} onGo={goTo} activeTab={dashboardTab} setActiveTab={setDashboardTab} />
       ) : view === 'admin' ? (
-        <AdminPanel cmsImages={cmsImages} t={t} language={language} onGo={goTo} overrides={packageOverrides} />
+        <AdminPanel cmsImages={cmsImages} t={t} language={language} onGo={goTo} overrides={packageOverrides} activeTab={adminTab} setActiveTab={setAdminTab} />
       ) : (
         <main>
           <Hero cmsImages={cmsImages} t={t} onCheckout={() => startCheckout('momentum')} />
@@ -522,7 +531,7 @@ function WhatsAppButton({ t }) {
   );
 }
 
-function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLogout, onTheme, t, theme, user, view }) {
+function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLogout, onNavigate, onTheme, t, theme, user, view }) {
   const navItems = [
     ['home', t('nav.home')],
     ['about', t('nav.about')],
@@ -560,6 +569,15 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
       </nav>
 
       <div className="nav-actions">
+        {user && (
+          <NotificationBell
+            isAdmin={isAdmin}
+            language={language}
+            onNavigate={onNavigate}
+            t={t}
+            user={user}
+          />
+        )}
         <button className="icon-button theme-toggle" type="button" onClick={onTheme} title={theme === 'dark' ? t('nav.lightMode', 'Light mode') : t('nav.darkMode', 'Dark mode')} aria-label={theme === 'dark' ? t('nav.lightMode', 'Light mode') : t('nav.darkMode', 'Dark mode')}>
           {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           <span>{theme === 'dark' ? t('nav.light', 'Light') : t('nav.dark', 'Dark')}</span>
@@ -904,7 +922,7 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
       const receiptPath = await uploadToCloudinary(receipt, 'image', 'receipts');
       const fullContact = `+${phone}`;
 
-      await addDoc(collection(db, 'checkoutReservations'), {
+      const resRef = await addDoc(collection(db, 'checkoutReservations'), {
         name,
         contact: fullContact,
         userId: user?.uid || null,
@@ -914,6 +932,19 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
         receiptPath,
         status: 'pending',
         createdAt: serverTimestamp()
+      });
+
+      await createNotification({
+        id: `payment_${resRef.id}`,
+        type: receipt ? 'receipt' : 'payment',
+        title: receipt ? 'Payment Receipt Uploaded' : 'New Payment Reservation',
+        body: receipt
+          ? `${name} uploaded a payment receipt for ${selectedPackage.toUpperCase()} package verification.`
+          : `${name} submitted a new payment reservation for ${selectedPackage.toUpperCase()}.`,
+        recipientType: 'admin',
+        actionType: 'nav_tab',
+        actionTarget: 'subscriptions',
+        createdBy: user?.uid || 'guest'
       });
 
       setStatus(t('checkout.success'));
@@ -1145,11 +1176,13 @@ function AuthSection({ onDashboard, setOpen, t }) {
   );
 }
 
-function Dashboard({ language, onGo, t }) {
+function Dashboard({ activeTab: propActiveTab, language, onGo, setActiveTab: propSetActiveTab, t }) {
   const { user, profile, hasActiveSubscription, isAdmin, resendVerification, refreshProfile } = useAuth();
   const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
   const videos = isAdmin ? allVideos : allVideos.filter((video) => !video.packageId || video.packageId === profile?.packageId);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [internalTab, setInternalTab] = useState('overview');
+  const activeTab = propActiveTab !== undefined ? propActiveTab : internalTab;
+  const setActiveTab = propSetActiveTab !== undefined ? propSetActiveTab : setInternalTab;
   const [resendStatus, setResendStatus] = useState('');
 
   // Active Assigned Nutrition Plan & Proposed Plan State
@@ -1257,13 +1290,25 @@ function Dashboard({ language, onGo, t }) {
     setSubmittingProposed(true);
     setProposedStatus('');
     try {
-      await addDoc(collection(db, 'proposedPlans'), {
+      const planDoc = await addDoc(collection(db, 'proposedPlans'), {
         userId: user.uid,
         userName: profile?.displayName || user.email || 'Client',
         body: proposedText.trim(),
         status: 'pending',
         createdAt: serverTimestamp()
       });
+
+      await createNotification({
+        id: `proposed_plan_${planDoc.id}`,
+        type: 'nutrition',
+        title: 'New Meal Plan Request',
+        body: `${profile?.displayName || user.email || 'Client'} submitted a proposed meal-plan variation.`,
+        recipientType: 'admin',
+        actionType: 'nav_tab',
+        actionTarget: 'requests',
+        createdBy: user.uid
+      });
+
       setProposedStatus(t('dashboard.nutrition.proposedSuccess', 'Meal plan proposed! Coach Malek will review and activate it soon.'));
       setProposedText('');
     } catch (err) {
@@ -2194,9 +2239,11 @@ function ClientPhotoEditor({ clients, form, live, onChange, onClear, onClientCha
   );
 }
 
-function AdminPanel({ cmsImages, language, onGo, overrides, t }) {
+function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, overrides, setActiveTab: propSetActiveTab, t }) {
   const { isAdmin } = useAuth();
-  const [adminTab, setAdminTab] = useState('overview');
+  const [internalTab, setInternalTab] = useState('overview');
+  const adminTab = propActiveTab !== undefined ? propActiveTab : internalTab;
+  const setAdminTab = propSetActiveTab !== undefined ? propSetActiveTab : setInternalTab;
   const [websiteTab, setWebsiteTab] = useState('home');
 
   // CMS Image Management state
@@ -2310,6 +2357,65 @@ function AdminPanel({ cmsImages, language, onGo, overrides, t }) {
   const [uploadingTasks, setUploadingTasks] = useState({});
   const [adminVideos, setAdminVideos] = useState([]);
   const [adminProposedPlans, setAdminProposedPlans] = useState([]);
+
+  // Create Client Notification state
+  const [newNotif, setNewNotif] = useState({
+    title: '',
+    body: '',
+    type: 'announcement',
+    targetAudience: 'all',
+    recipientId: '',
+    actionType: 'none',
+    actionTarget: '',
+    priority: 'normal',
+    expiresAt: ''
+  });
+  const [sendingNotif, setSendingNotif] = useState(false);
+  const [notifSendStatus, setNotifSendStatus] = useState('');
+
+  async function handleSendNotification(e) {
+    e.preventDefault();
+    if (!newNotif.title.trim() || !newNotif.body.trim()) return;
+    if (newNotif.targetAudience === 'specific' && !newNotif.recipientId) {
+      setNotifSendStatus(t('admin.notificationsCenter.selectClientRequired', 'Please select a recipient client.'));
+      return;
+    }
+
+    setSendingNotif(true);
+    setNotifSendStatus('');
+    try {
+      await createNotification({
+        type: newNotif.type,
+        title: newNotif.title.trim(),
+        body: newNotif.body.trim(),
+        recipientType: newNotif.targetAudience === 'all' ? 'all' : 'client',
+        recipientId: newNotif.targetAudience === 'specific' ? newNotif.recipientId : null,
+        priority: newNotif.priority,
+        actionType: newNotif.actionType === 'none' ? null : newNotif.actionType,
+        actionTarget: newNotif.actionTarget.trim() || null,
+        expiresAt: newNotif.expiresAt || null,
+        createdBy: 'admin'
+      });
+
+      setNotifSendStatus(t('admin.notificationsCenter.sendSuccess', 'Notification created and dispatched successfully!'));
+      setNewNotif({
+        title: '',
+        body: '',
+        type: 'announcement',
+        targetAudience: 'all',
+        recipientId: '',
+        actionType: 'none',
+        actionTarget: '',
+        priority: 'normal',
+        expiresAt: ''
+      });
+    } catch (err) {
+      console.error('Error dispatching notification:', err);
+      setNotifSendStatus(t('admin.saveFailed', 'Failed to send notification.'));
+    } finally {
+      setSendingNotif(false);
+    }
+  }
 
   function setTaskUploading(taskId, isUploading) {
     setUploadingTasks((current) => {
@@ -2812,7 +2918,7 @@ function AdminPanel({ cmsImages, language, onGo, overrides, t }) {
   // Derived Admin Notifications from real-time state events
   useEffect(() => {
     const derived = [];
-    pendingReservations.forEach((res) => {
+    reservations.filter((r) => r.status === 'pending').forEach((res) => {
       derived.push({
         id: `res-${res.id}`,
         type: 'reservation',
@@ -2822,7 +2928,7 @@ function AdminPanel({ cmsImages, language, onGo, overrides, t }) {
         targetTab: 'subscriptions'
       });
     });
-    pendingProposedPlans.forEach((plan) => {
+    adminProposedPlans.filter((p) => p.status === 'pending').forEach((plan) => {
       derived.push({
         id: `plan-${plan.id}`,
         type: 'proposed_plan',
@@ -2832,7 +2938,9 @@ function AdminPanel({ cmsImages, language, onGo, overrides, t }) {
         targetTab: 'requests'
       });
     });
-    newClients.forEach((client) => {
+    const subThirtyDaysAgo = new Date();
+    subThirtyDaysAgo.setDate(subThirtyDaysAgo.getDate() - 30);
+    clients.filter((c) => c.createdAt?.seconds && new Date(c.createdAt.seconds * 1000) > subThirtyDaysAgo).forEach((client) => {
       derived.push({
         id: `client-${client.id}`,
         type: 'new_client',
@@ -4085,6 +4193,158 @@ function AdminPanel({ cmsImages, language, onGo, overrides, t }) {
 
       {adminTab === 'notifications' && (
         <div className="dashboard-grid">
+          {/* CREATE & DISPATCH CLIENT NOTIFICATION */}
+          <section className="tool-panel wide">
+            <div className="panel-title">
+              <Send size={20} />
+              <h2>{t('admin.notificationsCenter.createTitle', 'Create & Dispatch Client Notification')}</h2>
+            </div>
+            <p className="admin-hint">{t('admin.notificationsCenter.createSubtitle', 'Send announcements, coach messages, instructions, or reminders to clients.')}</p>
+
+            <form className="admin-form" onSubmit={handleSendNotification}>
+              <div className="wizard-form-grid">
+                <label>
+                  {t('admin.notificationsCenter.fieldTitle', 'Title')}
+                  <input
+                    type="text"
+                    value={newNotif.title}
+                    onChange={(e) => setNewNotif({ ...newNotif, title: e.target.value })}
+                    placeholder={t('admin.notificationsCenter.titlePlaceholder', 'e.g. Weekly Workout Playlist Released')}
+                    required
+                  />
+                </label>
+
+                <label>
+                  {t('admin.notificationsCenter.fieldCategory', 'Category / Type')}
+                  <select
+                    value={newNotif.type}
+                    onChange={(e) => setNewNotif({ ...newNotif, type: e.target.value })}
+                  >
+                    <option value="announcement">{t('admin.notificationsCenter.types.announcement', 'Announcement')}</option>
+                    <option value="coach_message">{t('admin.notificationsCenter.types.coach_message', 'Coach Message')}</option>
+                    <option value="nutrition">{t('admin.notificationsCenter.types.nutrition', 'Nutrition Update')}</option>
+                    <option value="package_announcement">{t('admin.notificationsCenter.types.package_announcement', 'Package Update')}</option>
+                    <option value="instruction">{t('admin.notificationsCenter.types.instruction', 'New Instructions')}</option>
+                    <option value="general">{t('admin.notificationsCenter.types.general', 'General Announcement')}</option>
+                  </select>
+                </label>
+
+                <label>
+                  {t('admin.notificationsCenter.fieldAudience', 'Target Audience')}
+                  <select
+                    value={newNotif.targetAudience}
+                    onChange={(e) => setNewNotif({ ...newNotif, targetAudience: e.target.value })}
+                  >
+                    <option value="all">{t('admin.notificationsCenter.allClients', 'All Clients')}</option>
+                    <option value="specific">{t('admin.notificationsCenter.specificClient', 'Specific Client')}</option>
+                  </select>
+                </label>
+
+                {newNotif.targetAudience === 'specific' && (
+                  <label>
+                    {t('admin.notificationsCenter.selectClient', 'Recipient Client')}
+                    <select
+                      value={newNotif.recipientId}
+                      onChange={(e) => setNewNotif({ ...newNotif, recipientId: e.target.value })}
+                      required
+                    >
+                      <option value="">{t('admin.selectClient', 'Select a client...')}</option>
+                      {clients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.displayName || c.email || t('admin.unknownClient')}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <label className="wide">
+                  {t('admin.notificationsCenter.fieldBody', 'Message / Body')}
+                  <textarea
+                    rows={3}
+                    value={newNotif.body}
+                    onChange={(e) => setNewNotif({ ...newNotif, body: e.target.value })}
+                    placeholder={t('admin.notificationsCenter.bodyPlaceholder', 'Write the notification body text here...')}
+                    required
+                  />
+                </label>
+
+                <label>
+                  {t('admin.notificationsCenter.fieldActionType', 'Action Link Type')}
+                  <select
+                    value={newNotif.actionType}
+                    onChange={(e) => setNewNotif({ ...newNotif, actionType: e.target.value })}
+                  >
+                    <option value="none">{t('admin.notificationsCenter.noAction', 'None')}</option>
+                    <option value="nav_tab">{t('admin.notificationsCenter.dashboardTab', 'Client Dashboard Tab')}</option>
+                    <option value="url">{t('admin.notificationsCenter.externalUrl', 'External URL')}</option>
+                  </select>
+                </label>
+
+                {newNotif.actionType === 'nav_tab' && (
+                  <label>
+                    {t('admin.notificationsCenter.fieldTabTarget', 'Dashboard Tab')}
+                    <select
+                      value={newNotif.actionTarget}
+                      onChange={(e) => setNewNotif({ ...newNotif, actionTarget: e.target.value })}
+                    >
+                      <option value="overview">{t('dashboard.tabs.overview', 'Overview')}</option>
+                      <option value="nutrition">{t('dashboard.tabs.nutrition', 'Nutrition')}</option>
+                      <option value="ai">{t('dashboard.tabs.ai', 'AI Coach')}</option>
+                      <option value="tracking">{t('dashboard.tabs.tracking', 'Daily Log')}</option>
+                      <option value="progress">{t('dashboard.tabs.progress', 'Progress')}</option>
+                      <option value="transformations">{t('dashboard.tabs.transformations', 'Before & After')}</option>
+                      <option value="training">{t('dashboard.tabs.training', 'Training')}</option>
+                      <option value="profile">{t('dashboard.tabs.profile', 'Profile')}</option>
+                    </select>
+                  </label>
+                )}
+
+                {newNotif.actionType === 'url' && (
+                  <label>
+                    {t('admin.notificationsCenter.fieldUrlTarget', 'URL Link')}
+                    <input
+                      type="url"
+                      value={newNotif.actionTarget}
+                      onChange={(e) => setNewNotif({ ...newNotif, actionTarget: e.target.value })}
+                      placeholder="https://..."
+                    />
+                  </label>
+                )}
+
+                <label>
+                  {t('admin.notificationsCenter.fieldPriority', 'Priority')}
+                  <select
+                    value={newNotif.priority}
+                    onChange={(e) => setNewNotif({ ...newNotif, priority: e.target.value })}
+                  >
+                    <option value="normal">{t('admin.notificationsCenter.priorityNormal', 'Normal')}</option>
+                    <option value="high">{t('admin.notificationsCenter.priorityHigh', 'High Priority')}</option>
+                  </select>
+                </label>
+
+                <label>
+                  {t('admin.notificationsCenter.fieldExpiresAt', 'Expiration Date (Optional)')}
+                  <input
+                    type="date"
+                    value={newNotif.expiresAt}
+                    onChange={(e) => setNewNotif({ ...newNotif, expiresAt: e.target.value })}
+                  />
+                </label>
+              </div>
+
+              <div className="wizard-actions">
+                <span />
+                <button className="primary-action compact" type="submit" disabled={sendingNotif}>
+                  <Send size={16} />
+                  {sendingNotif ? t('admin.uploading', 'Sending...') : t('admin.notificationsCenter.sendCta', 'Send Notification')}
+                </button>
+              </div>
+              {notifSendStatus && <p className="form-status" style={{ marginTop: '0.75rem' }}>{notifSendStatus}</p>}
+            </form>
+          </section>
+
+          {/* ADMIN REAL-TIME SYSTEM ALERTS */}
           <section className="tool-panel wide">
             <div className="panel-title flex-between">
               <div className="flex-title">

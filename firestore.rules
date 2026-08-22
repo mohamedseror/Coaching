@@ -78,5 +78,31 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
       allow update, delete: if isAdmin();
     }
+
+    match /notifications/{notificationId} {
+      allow read: if isAdmin() || (
+        signedIn() && (
+          resource.data.recipientType == 'all' ||
+          (resource.data.recipientType == 'client' && resource.data.recipientId == request.auth.uid)
+        )
+      );
+      allow create: if isAdmin() || (
+        signedIn() &&
+        request.resource.data.recipientType == 'admin' &&
+        request.resource.data.createdBy == request.auth.uid
+      ) || (
+        request.resource.data.recipientType == 'admin' &&
+        request.resource.data.createdBy == 'guest'
+      );
+      allow update: if isAdmin() || (
+        signedIn() && (
+          (resource.data.recipientType == 'client' && resource.data.recipientId == request.auth.uid &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'updatedAt'])) ||
+          (resource.data.recipientType == 'all' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'updatedAt']))
+        )
+      );
+      allow delete: if isAdmin();
+    }
   }
 }

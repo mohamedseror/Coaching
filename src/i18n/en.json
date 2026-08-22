@@ -271,6 +271,26 @@
     "send": "Ask AI",
     "asking": "Thinking..."
   },
+  "notifications": {
+    "title": "Notifications",
+    "bellTitle": "Notifications",
+    "unread": "unread",
+    "markAllRead": "Mark all read",
+    "markRead": "Mark as read",
+    "delete": "Delete notification",
+    "openLink": "Open link",
+    "viewDetails": "Tap to view",
+    "empty": "No notifications right now.",
+    "loading": "Loading notifications...",
+    "categories": {
+      "announcement": "Announcement",
+      "coach_message": "Coach Message",
+      "nutrition": "Nutrition",
+      "package_announcement": "Package Update",
+      "instruction": "Instructions",
+      "general": "General"
+    }
+  },
   "dashboard": {
     "tabs": {
       "overview": "Overview",
@@ -574,7 +594,39 @@
       "markAllRead": "Mark All as Read",
       "markRead": "Mark as Read",
       "noNotifications": "No notifications yet.",
-      "unreadCount": "unread notifications"
+      "unreadCount": "unread notifications",
+      "createTitle": "Create & Dispatch Client Notification",
+      "createSubtitle": "Send announcements, coach messages, instructions, or reminders to clients.",
+      "fieldTitle": "Title",
+      "titlePlaceholder": "e.g. Weekly Workout Playlist Released",
+      "fieldCategory": "Category / Type",
+      "fieldAudience": "Target Audience",
+      "allClients": "All Clients",
+      "specificClient": "Specific Client",
+      "selectClient": "Recipient Client",
+      "fieldBody": "Message / Body",
+      "bodyPlaceholder": "Write the notification body text here...",
+      "fieldActionType": "Action Link Type",
+      "noAction": "None",
+      "dashboardTab": "Client Dashboard Tab",
+      "externalUrl": "External URL",
+      "fieldTabTarget": "Dashboard Tab",
+      "fieldUrlTarget": "URL Link",
+      "fieldPriority": "Priority",
+      "priorityNormal": "Normal",
+      "priorityHigh": "High Priority",
+      "fieldExpiresAt": "Expiration Date (Optional)",
+      "sendCta": "Send Notification",
+      "sendSuccess": "Notification created and dispatched successfully!",
+      "selectClientRequired": "Please select a recipient client.",
+      "types": {
+        "announcement": "Announcement",
+        "coach_message": "Coach Message",
+        "nutrition": "Nutrition Update",
+        "package_announcement": "Package Update",
+        "instruction": "New Instructions",
+        "general": "General Announcement"
+      }
     },
     "aiAdmin": {
       "title": "AI Nutrition Coach Management",
