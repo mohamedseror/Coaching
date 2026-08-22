@@ -14,7 +14,7 @@ export function calcTargets(p) {
   const ht = Number(p.ht) || 170;
   const w = Number(p.w) || 70;
   const act = Number(p.act) || 1.375;
-  const gw = Number(p.gw) != null ? Number(p.gw) : w;
+  const gw = p.gw != null ? Number(p.gw) : w;
 
   const bmr = 10 * w + 6.25 * ht - 5 * age + (sex === 'm' ? 5 : -161);
   const tdee = Math.round(bmr * act);
