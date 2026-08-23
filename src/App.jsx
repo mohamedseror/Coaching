@@ -2444,7 +2444,7 @@ function ClientPhotoEditor({ clients, form, live, onChange, onClear, onClientCha
 }
 
 function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, overrides, setActiveTab: propSetActiveTab, t }) {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   const [internalTab, setInternalTab] = useState('overview');
   const adminTab = propActiveTab !== undefined ? propActiveTab : internalTab;
   const setAdminTab = propSetActiveTab !== undefined ? propSetActiveTab : setInternalTab;
