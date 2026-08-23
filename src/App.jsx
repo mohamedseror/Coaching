@@ -2173,6 +2173,210 @@ function ResultSlotEditor({ form, index, live, onChange, onClear, onSave, t, upl
   );
 }
 
+function ClientSubscriptionDetailSection({ clientObj, db, language, overrides, setClients, t, user }) {
+  const currentPackageId = clientObj.packageId || 'momentum';
+  const [selectedNewPackage, setSelectedNewPackage] = useState(currentPackageId);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState('');
+
+  const purchasedPkgId = clientObj.purchasedPackageId || currentPackageId;
+  const purchasedPkgText = getPackageText(t, purchasedPkgId, overrides, language);
+  const activePkgText = getPackageText(t, currentPackageId, overrides, language);
+  const targetPkgText = getPackageText(t, selectedNewPackage, overrides, language);
+
+  const purchasedDateStr = clientObj.purchasedAt?.seconds
+    ? new Date(clientObj.purchasedAt.seconds * 1000).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      })
+    : clientObj.createdAt?.seconds
+    ? new Date(clientObj.createdAt.seconds * 1000).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      })
+    : null;
+
+  async function handleApplyPackageChange() {
+    if (!db || !clientObj.id || updating) return;
+    setUpdating(true);
+    setUpdateStatus('');
+    try {
+      const userRef = doc(db, 'users', clientObj.id);
+      const updates = {
+        packageId: selectedNewPackage,
+        packageChangedAt: serverTimestamp(),
+        packageChangedBy: user?.uid || 'admin',
+        updatedAt: serverTimestamp()
+      };
+
+      await updateDoc(userRef, updates);
+      setClients((prev) =>
+        prev.map((c) => (c.id === clientObj.id ? { ...c, ...updates, packageId: selectedNewPackage } : c))
+      );
+      setUpdateStatus(t('admin.clientMgmt.packageChangeSuccess', 'Active package successfully changed.'));
+      setShowConfirmModal(false);
+    } catch (err) {
+      console.error('Failed to change active package:', err);
+      setUpdateStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  return (
+    <div className="subscription-detail-wrapper" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      {/* 1. Historical Purchase Snapshot Panel */}
+      <section className="tool-panel wide">
+        <div className="panel-title">
+          <CircleDollarSign size={20} />
+          <h2>{t('admin.clientMgmt.historicalSnapshotTitle', '1. Historical Purchase Snapshot')}</h2>
+        </div>
+        <p className="admin-hint">
+          {t(
+            'admin.clientMgmt.historicalSnapshotHint',
+            'Immutable financial and purchase history record. Never modified retroactively.'
+          )}
+        </p>
+        <div className="overview-summary-grid">
+          <div className="summary-card">
+            <span className="summary-label">{t('admin.clientMgmt.purchasedPackage', 'Purchased Package')}</span>
+            <strong>{purchasedPkgText.name}</strong>
+            <span className="summary-sub">ID: {purchasedPkgId.toUpperCase()}</span>
+          </div>
+          <div className="summary-card">
+            <span className="summary-label">{t('admin.clientMgmt.paidAmount', 'Amount Paid')}</span>
+            <strong>{clientObj.paidAmount != null ? formatEgp(clientObj.paidAmount, language) : t('admin.clientMgmt.notRecorded', 'N/A')}</strong>
+            <span className="summary-sub">{purchasedDateStr ? `${t('admin.clientMgmt.purchaseDate', 'Date')}: ${purchasedDateStr}` : ''}</span>
+          </div>
+          <div className="summary-card">
+            <span className="summary-label">{t('admin.clientMgmt.purchaseDiscount', 'Purchase Discount')}</span>
+            <strong>{clientObj.purchaseDiscount != null ? `${clientObj.purchaseDiscount}% OFF` : t('admin.clientMgmt.notRecorded', 'N/A')}</strong>
+            <span className="summary-sub">{t('admin.clientMgmt.immutableNotice', 'Immutable Record')}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Active Package Assignment Panel */}
+      <section className="tool-panel wide">
+        <div className="panel-title">
+          <Shield size={20} />
+          <h2>{t('admin.clientMgmt.activeAssignmentTitle', '2. Active Package Assignment')}</h2>
+        </div>
+        <p className="admin-hint">
+          {t(
+            'admin.clientMgmt.activeAssignmentHint',
+            'Admin-controlled current state assignment. Determines client dashboard access, package gating, videos, and feature limits.'
+          )}
+        </p>
+        <div className="overview-summary-grid">
+          <div className="summary-card">
+            <span className="summary-label">{t('admin.clientMgmt.currentActivePackage', 'Current Active Package')}</span>
+            <strong>{activePkgText.name}</strong>
+            <span className="summary-sub">{currentPackageId.toUpperCase()}</span>
+          </div>
+          <div className="summary-card">
+            <span className="summary-label">{t('admin.clientMgmt.subscriptionStatus', 'Subscription Status')}</span>
+            <strong className={`status-badge ${clientObj.subscriptionStatus === 'active' ? 'active' : 'inactive'}`}>
+              {t(`admin.status.${clientObj.subscriptionStatus || 'pending'}`)}
+            </strong>
+            <span className="summary-sub">
+              {clientObj.packageChangedAt?.seconds
+                ? `${t('admin.clientMgmt.lastChanged', 'Changed')}: ${new Date(clientObj.packageChangedAt.seconds * 1000).toLocaleDateString()}`
+                : ''}
+            </span>
+          </div>
+        </div>
+
+        <form
+          className="admin-form"
+          style={{ marginTop: '1.5rem' }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (selectedNewPackage === currentPackageId) return;
+            setShowConfirmModal(true);
+          }}
+        >
+          <label>
+            {t('admin.clientMgmt.changeActivePackageLabel', 'Change Active Package')}
+            <select
+              value={selectedNewPackage}
+              onChange={(e) => setSelectedNewPackage(e.target.value)}
+            >
+              {packages.map((pkg) => (
+                <option key={pkg.id} value={pkg.id}>
+                  {getPackageText(t, pkg.id, overrides, language).name} ({pkg.id.toUpperCase()})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            className="primary-action compact"
+            type="submit"
+            disabled={selectedNewPackage === currentPackageId}
+          >
+            <Shield size={18} /> {t('admin.clientMgmt.changeActivePackageBtn', 'Change Active Package')}
+          </button>
+          {updateStatus && <p className="form-status" style={{ marginTop: '0.75rem' }}>{updateStatus}</p>}
+        </form>
+      </section>
+
+      {/* Confirmation Modal */}
+      {showConfirmModal && (
+        <Modal onClose={() => setShowConfirmModal(false)} labelledBy="confirm-pkg-change-title">
+          <div className="modal-content" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div>
+              <p className="eyebrow">{t('admin.clientMgmt.confirmPackageChangeEyebrow', 'Admin Action Confirmation')}</p>
+              <h2 id="confirm-pkg-change-title">{t('admin.clientMgmt.confirmPackageChangeTitle', 'Confirm Active Package Change')}</h2>
+            </div>
+
+            <div className="overview-summary-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <div className="summary-card">
+                <span className="summary-label">{t('admin.clientMgmt.currentPackageLabel', 'Current Package')}</span>
+                <strong>{activePkgText.name}</strong>
+              </div>
+              <div className="summary-card">
+                <span className="summary-label">{t('admin.clientMgmt.newPackageLabel', 'New Active Package')}</span>
+                <strong>{targetPkgText.name}</strong>
+              </div>
+            </div>
+
+            <p className="admin-hint" style={{ lineHeight: 1.5, background: 'var(--surface-muted)', padding: '1rem', borderRadius: '8px' }}>
+              {t(
+                'admin.clientMgmt.confirmPackageChangeExplanation',
+                'This changes the client CURRENT ACCESS (dashboard gating, workout videos, and entitlements) to the new package immediately. This action does NOT alter or recalculate their historical purchase/payment record.'
+              )}
+            </p>
+
+            <div className="result-slot-actions" style={{ marginTop: '0.5rem', justifyContent: 'flex-end', gap: '0.75rem' }}>
+              <button
+                type="button"
+                className="switch-button"
+                onClick={() => setShowConfirmModal(false)}
+                disabled={updating}
+              >
+                {t('checkout.close', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                className="primary-action compact"
+                onClick={handleApplyPackageChange}
+                disabled={updating}
+              >
+                <Check size={18} />
+                {updating ? t('admin.uploading', 'Applying...') : t('admin.clientMgmt.confirmApplyBtn', 'Confirm & Apply Change')}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 function ClientPhotoEditor({ clients, form, live, onChange, onClear, onClientChange, onSave, t, uploading }) {
   const beforeUrl = useStorageUrl(live?.beforePath || live?.beforeUrl);
   const afterUrl = useStorageUrl(live?.afterPath || live?.afterUrl);
@@ -2520,14 +2724,31 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, overr
     setReservations((current) => current.map((item) => (item.id === reservation.id ? { ...item, status: 'confirmed' } : item)));
 
     if (reservation.userId) {
-      await updateDoc(doc(db, 'users', reservation.userId), {
+      const userRef = doc(db, 'users', reservation.userId);
+      const userSnap = await getDoc(userRef);
+      const userData = userSnap.exists() ? userSnap.data() : {};
+
+      const pkg = packages.find((p) => p.id === reservation.packageId) || packages[1];
+      const paidAmount = getPackagePrice(pkg, overrides);
+      const purchaseDiscount = getPackageDiscount(pkg, overrides);
+
+      const userUpdates = {
         subscriptionStatus: 'active',
         packageId: reservation.packageId,
         updatedAt: serverTimestamp()
-      });
+      };
+
+      if (!userData.purchasedPackageId) {
+        userUpdates.purchasedPackageId = reservation.packageId;
+        userUpdates.paidAmount = paidAmount;
+        userUpdates.purchaseDiscount = purchaseDiscount;
+        userUpdates.purchasedAt = reservation.createdAt || serverTimestamp();
+      }
+
+      await updateDoc(userRef, userUpdates);
       setClients((current) =>
         current.map((item) =>
-          item.id === reservation.userId ? { ...item, subscriptionStatus: 'active', packageId: reservation.packageId } : item
+          item.id === reservation.userId ? { ...item, ...userUpdates } : item
         )
       );
     }
@@ -3121,6 +3342,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, overr
                 <nav className="dashboard-tabs-bar sub-tabs-bar" aria-label="Client Detail Sections">
                   {[
                     ['overview', t('admin.clientMgmt.detailTabs.overview', 'Overview')],
+                    ['subscription', t('admin.clientMgmt.detailTabs.subscription', 'Subscription & Package')],
                     ['profile', t('admin.clientMgmt.detailTabs.profile', 'Profile & Assessment')],
                     ['nutrition', t('admin.clientMgmt.detailTabs.nutrition', 'Nutrition Plan')],
                     ['dailyTracking', t('admin.clientMgmt.detailTabs.dailyTracking', 'Daily Tracking')],
@@ -3153,7 +3375,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, overr
                         <span className="summary-sub">{clientObj.email}</span>
                       </div>
                       <div className="summary-card">
-                        <span className="summary-label">Current Package</span>
+                        <span className="summary-label">Current Active Package</span>
                         <strong>{clientObj.packageId ? clientObj.packageId.toUpperCase() : 'MOMENTUM'}</strong>
                         <span className="summary-sub">Status: {clientObj.subscriptionStatus || 'pending'}</span>
                       </div>
@@ -3164,6 +3386,18 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, overr
                       </div>
                     </div>
                   </section>
+                )}
+
+                {clientDetailTab === 'subscription' && (
+                  <ClientSubscriptionDetailSection
+                    clientObj={clientObj}
+                    db={db}
+                    language={language}
+                    overrides={overrides}
+                    setClients={setClients}
+                    t={t}
+                    user={user}
+                  />
                 )}
 
                 {clientDetailTab === 'profile' && (
