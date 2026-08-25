@@ -784,8 +784,21 @@ function Packages({ t, language, onCheckout, overrides }) {
                 <strong>{formatEgp(price, language)}</strong>
                 <span>{t('packages.monthly')}</span>
                 {discountPct > 0 && (
-                  <span className="discount-badge">
-                    {discountPct}% {t('packages.off', 'OFF')}
+                  <span
+                    className="discount-badge"
+                    aria-label={language === 'ar' ? `${t('packages.off', 'خصم')} ${discountPct}%` : `${discountPct}% ${t('packages.off', 'OFF')}`}
+                  >
+                    {language === 'ar' ? (
+                      <>
+                        <span className="discount-label">{t('packages.off', 'خصم')}</span>
+                        <span className="discount-value">{discountPct}%</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="discount-value">{discountPct}%</span>
+                        <span className="discount-label">{t('packages.off', 'OFF')}</span>
+                      </>
+                    )}
                   </span>
                 )}
               </div>
