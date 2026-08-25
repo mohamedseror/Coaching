@@ -3819,20 +3819,52 @@ textarea::placeholder {
 /* ================= Package Discount Badges & Indicators ================= */
 .discount-badge {
   display: inline-flex;
-  align-items: center;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: rgba(101, 114, 74, 0.18);
-  color: var(--moss);
-  font-size: 0.8rem;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 12px 5px 10px;
+  margin-inline-start: auto;
+  border-radius: 16px 4px 16px 4px;
+  background: linear-gradient(135deg, #123c3a 0%, #1d524e 50%, #2a635f 100%);
+  border: 1px solid rgba(216, 183, 92, 0.55);
+  box-shadow: 0 3px 10px rgba(18, 60, 58, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #faf5e9;
+  white-space: nowrap;
+  vertical-align: middle;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+[dir='rtl'] .discount-badge {
+  border-radius: 4px 16px 4px 16px;
+}
+
+.discount-badge .discount-value {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
   font-weight: 800;
-  border: 1px solid rgba(101, 114, 74, 0.3);
+  letter-spacing: -0.02em;
+  color: #fce38a;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.discount-badge .discount-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #f7f3ea;
+  opacity: 0.95;
+  line-height: 1;
 }
 
 :root[data-theme='dark'] .discount-badge {
-  background: rgba(183, 199, 127, 0.2);
-  color: #c8dc8b;
-  border-color: rgba(183, 199, 127, 0.35);
+  background: linear-gradient(135deg, #1c2e2c 0%, #274441 100%);
+  border-color: rgba(216, 183, 92, 0.7);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+:root[data-theme='dark'] .discount-badge .discount-value {
+  color: #ffd875;
 }
 
 .discount-indicator-card {
