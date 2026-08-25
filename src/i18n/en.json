@@ -305,7 +305,7 @@
     "backHome": "Back to home",
     "fallbackName": "Client",
     "verifyTitle": "Please verify your email",
-    "verifyBody": "We sent a verification link to your email address. Click it, then come back here — this confirms your email is real before you can access videos and plans.",
+    "verifyBody": "We sent a verification link to your email address. Click it, then come back here — this confirms your email is real before you can access videos and plans. If you don't see it, please check your spam or junk folder.",
     "resendVerification": "Resend verification email",
     "verificationSent": "Verification email sent. Check your inbox (and spam folder).",
     "pendingTitle": "Waiting for approval",
