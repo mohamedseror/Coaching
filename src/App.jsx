@@ -1413,6 +1413,7 @@ function Dashboard({ activeTab: propActiveTab, language, onGo, setActiveTab: pro
           <Lock size={26} />
           <h2>{t('dashboard.verifyTitle')}</h2>
           <p>{t('dashboard.verifyBody')}</p>
+          <p style={{ color: 'red' }}>{t('dashboard.verifySpamNote')}</p>
           <button className="primary-action compact" type="button" onClick={handleResend}>
             {t('dashboard.resendVerification')}
           </button>
