@@ -27,6 +27,7 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  Mail,
   Moon,
   Pencil,
   Play,
@@ -3069,23 +3070,35 @@ function AuthSection({ onDashboard, setOpen, t }) {
         </div>
       <form onSubmit={handleSubmit} className="auth-form">
         {mode === 'signup' && (
-          <label>
-            {t('auth.name')}
-            <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+          <label className="auth-field">
+            <span className="auth-field-label">{t('auth.name')}</span>
+            <span className="auth-field-wrap">
+              <UserRound size={18} />
+              <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required autoComplete="name" />
+            </span>
           </label>
         )}
-        <label>
-          {t('auth.email')}
-          <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
+        <label className="auth-field">
+          <span className="auth-field-label">{t('auth.email')}</span>
+          <span className="auth-field-wrap">
+            <Mail size={18} />
+            <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required autoComplete="email" />
+          </span>
         </label>
-        <label>
-          {t('auth.password')}
-          <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} />
+        <label className="auth-field">
+          <span className="auth-field-label">{t('auth.password')}</span>
+          <span className="auth-field-wrap">
+            <Lock size={18} />
+            <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
+          </span>
         </label>
         {mode === 'signup' && (
-          <label>
-            {t('auth.confirmPassword')}
-            <input type="password" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} required minLength={6} />
+          <label className="auth-field">
+            <span className="auth-field-label">{t('auth.confirmPassword')}</span>
+            <span className="auth-field-wrap">
+              <Lock size={18} />
+              <input type="password" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} required minLength={6} autoComplete="new-password" />
+            </span>
           </label>
         )}
         {mode === 'login' && (

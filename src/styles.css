@@ -6142,6 +6142,52 @@ details.admin-disclosure > summary {
   }
 }
 
+/* Premium auth inputs: large rounded fields with brass icons + glow focus. */
+.auth-form .auth-field {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-field-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.auth-field-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.auth-field-wrap > svg {
+  position: absolute;
+  inset-inline-start: 15px;
+  flex: none;
+  color: var(--brass);
+  pointer-events: none;
+}
+
+.auth-field-wrap input {
+  min-height: 52px;
+  padding: 13px 16px;
+  padding-inline-start: 44px;
+  border-radius: 14px;
+  border-width: 1.5px;
+  font-size: 1rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.auth-field-wrap input:focus {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 4px var(--focus-ring);
+}
+
+.auth-field-wrap input::placeholder {
+  color: var(--muted);
+  opacity: 0.75;
+}
+
 /* Price-line skeleton: same footprint as the rendered price, no layout shift. */
 .price-skeleton {
   display: inline-block;
