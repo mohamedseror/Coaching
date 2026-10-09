@@ -3009,13 +3009,35 @@ function AuthSection({ onDashboard, setOpen, t }) {
   }
 
   return (
-    <div className="auth-panel modal-content">
-      <div>
-        <p className="eyebrow">{t('nav.signin')}</p>
-        <h2 id="auth-title">{t('auth.title')}</h2>
-        <p>{t('auth.subtitle')}</p>
-        {!hasFirebaseConfig && <p className="config-note">{t('auth.configMissing')}</p>}
+    <div className="auth-split">
+      <div className="auth-brand">
+        <div className="auth-brand-mark">
+          <EmMark />
+        </div>
+        <p className="auth-brand-name">Elevate with Malek</p>
+        <p className="auth-brand-tagline">{t('auth.brand.tagline')}</p>
+        <ul className="auth-brand-points">
+          <li>
+            <Check size={16} />
+            <span>{t('auth.brand.p1')}</span>
+          </li>
+          <li>
+            <Check size={16} />
+            <span>{t('auth.brand.p2')}</span>
+          </li>
+          <li>
+            <Check size={16} />
+            <span>{t('auth.brand.p3')}</span>
+          </li>
+        </ul>
       </div>
+      <div className="auth-panel modal-content">
+        <div>
+          <p className="eyebrow">{t('nav.signin')}</p>
+          <h2 id="auth-title">{t('auth.title')}</h2>
+          <p>{t('auth.subtitle')}</p>
+          {!hasFirebaseConfig && <p className="config-note">{t('auth.configMissing')}</p>}
+        </div>
       <form onSubmit={handleSubmit} className="auth-form">
         {mode === 'signup' && (
           <label>
@@ -3050,6 +3072,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
         </button>
         {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
       </form>
+      </div>
     </div>
   );
 }

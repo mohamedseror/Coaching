@@ -241,6 +241,12 @@
     "switchToSignup": "Need an account?",
     "switchToLogin": "Already have an account?",
     "configMissing": "Firebase config is missing. Add .env.local to enable live auth.",
+    "brand": {
+      "tagline": "Your coaching hub — training, nutrition, and check-ins in one place.",
+      "p1": "Personalized training programs",
+      "p2": "Custom nutrition plans",
+      "p3": "Weekly check-ins and daily tracking"
+    },
     "errors": {
       "invalidCredential": "That email or password isn't right. Try again.",
       "invalidEmail": "That email address doesn't look right.",

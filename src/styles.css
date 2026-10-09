@@ -6028,6 +6028,120 @@ details.admin-disclosure > summary {
   align-items: center;
 }
 
+/* ── Auth split-screen (brand panel + form, native CSS, theme/RTL aware) ── */
+.auth-split {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  overflow: hidden;
+  border-radius: inherit;
+  border: 1px solid rgba(18, 60, 58, 0.14);
+  background: var(--panel-bg);
+  box-shadow: var(--shadow);
+}
+
+:root .auth-split .auth-panel {
+  margin: 0;
+  max-width: none;
+  grid-template-columns: 1fr;
+  gap: 18px;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+.auth-brand {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: clamp(24px, 4vw, 44px);
+  color: #f4efe4;
+  background:
+    radial-gradient(120% 90% at 85% 10%, rgba(201, 162, 39, 0.28), transparent 55%),
+    linear-gradient(160deg, #164847 0%, #123c3a 55%, #0b2726 100%);
+}
+
+.auth-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  border: 1px solid rgba(201, 162, 39, 0.65);
+  background: rgba(11, 39, 38, 0.55);
+}
+
+.auth-brand-mark svg.brand-symbol {
+  width: 52px;
+  height: auto;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.auth-brand-name {
+  margin: 0;
+  font-family: 'Fraunces', serif;
+  font-size: 1.5rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  color: #c9a227;
+}
+
+.auth-brand-tagline {
+  margin: 0;
+  line-height: 1.65;
+  color: rgba(244, 239, 228, 0.88);
+}
+
+.auth-brand-points {
+  display: grid;
+  gap: 10px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-brand-points li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+
+.auth-brand-points svg {
+  flex: none;
+  color: #c9a227;
+}
+
+@media (max-width: 860px) {
+  .auth-split {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-brand {
+    gap: 8px;
+    padding: 20px 22px;
+  }
+
+  .auth-brand-mark {
+    width: 46px;
+    border-radius: 10px;
+  }
+
+  .auth-brand-mark svg.brand-symbol {
+    width: 34px;
+  }
+
+  .auth-brand-name {
+    font-size: 1.15rem;
+  }
+
+  .auth-brand-points {
+    display: none;
+  }
+}
+
 /* Price-line skeleton: same footprint as the rendered price, no layout shift. */
 .price-skeleton {
   display: inline-block;
