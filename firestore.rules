@@ -1,0 +1,179 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Assessment content is only available after subscription/payment approval.
+    // UI gates hide it earlier; this enforces the same rule against direct reads.
+    function hasApprovedSubscription() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.subscriptionStatus == 'active';
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      // Admins may change anything (account approval, subscription, package, role).
+      // Clients may edit their own profile but must never change role,
+      // subscriptionStatus, packageId, accountApproved, or any purchase
+      // history/financial fields themselves (those are written only by the
+      // admin confirm flow).
+      allow update: if isAdmin() || (signedIn() && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.subscriptionStatus == resource.data.subscriptionStatus
+        && request.resource.data.packageId == resource.data.packageId
+        && request.resource.data.accountApproved == resource.data.accountApproved
+        && request.resource.data.purchasedAt == resource.data.purchasedAt
+        && request.resource.data.purchasedPackageId == resource.data.purchasedPackageId
+        && request.resource.data.purchasedPackageName == resource.data.purchasedPackageName
+        && request.resource.data.purchasedPackageDurationMonths == resource.data.purchasedPackageDurationMonths
+        && request.resource.data.purchasedOriginalPrice == resource.data.purchasedOriginalPrice
+        && request.resource.data.paidAmount == resource.data.paidAmount
+        && request.resource.data.purchaseDiscount == resource.data.purchaseDiscount
+        && request.resource.data.appliedOffer == resource.data.appliedOffer
+        && request.resource.data.purchaseSnapshot == resource.data.purchaseSnapshot
+        && request.resource.data.purchaseHistory == resource.data.purchaseHistory);
+      // Create path is privilege-locked: no one can plant admin role,
+      // active subscription, or approval on a brand-new account.
+      // (Admin accounts are bootstrapped from the allowlisted email
+      // on every login, so they never depend on this path.)
+      allow create: if signedIn() && request.auth.uid == userId
+        && (!('role' in request.resource.data) || request.resource.data.role == 'client')
+        && (!('subscriptionStatus' in request.resource.data) || request.resource.data.subscriptionStatus == 'pending')
+        && (!('accountApproved' in request.resource.data) || request.resource.data.accountApproved == false);
+      allow delete: if isAdmin();
+    }
+
+    match /aiUsage/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /aiChatMessages/{messageId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    match /aiChats/{chatId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    match /packages/{packageId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /websiteCMS/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /transformations/{itemId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /clientTransformations/{userId} {
+      allow read: if isAdmin() || (signedIn() && userId == request.auth.uid && hasApprovedSubscription());
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /videos/{videoId} {
+      allow read: if isAdmin() || (signedIn() && hasApprovedSubscription());
+      allow write: if isAdmin();
+    }
+
+    match /nutritionPlans/{planId} {
+      allow read: if isAdmin() || (signedIn() && planId == request.auth.uid && hasApprovedSubscription());
+      allow create: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+
+    match /foods/{foodId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /progressCharts/{chartId} {
+      allow read: if isAdmin() || (signedIn() && chartId == request.auth.uid && hasApprovedSubscription());
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /progress/{entryId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    match /checkoutReservations/{reservationId} {
+      // New reservations always start as pending with the owner's id.
+      // Activation happens only through the admin confirm flow.
+      allow create: if request.auth != null &&
+              request.resource.data.userId == request.auth.uid &&
+              request.resource.data.status == 'pending';
+      // Owners can read their own reservations (to see payment review state);
+      // admins retain full access. No owner update/delete.
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /dailyLogs/{logId} {
+      allow read: if isAdmin() || (signedIn() && (resource == null || resource.data.userId == request.auth.uid));
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if signedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    match /proposedPlans/{planId} {
+      allow read: if isAdmin() || (signedIn() && (resource == null || resource.data.userId == request.auth.uid));
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /clientFiles/{fileId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.clientId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      // NOTE: `resource == null` guard is required: creation paths first read the
+      // doc to check for duplicates, and reads of non-existent docs must be allowed
+      // to return "not found" instead of failing (same pattern as dailyLogs below).
+      allow read: if isAdmin() || (
+        signedIn() && (
+          resource == null || (
+            resource.data.recipientType == 'all' ||
+            (resource.data.recipientType == 'client' && resource.data.recipientId == request.auth.uid)
+          )
+        )
+      );
+      allow create: if isAdmin() || (
+        signedIn() &&
+        request.resource.data.recipientType == 'admin' &&
+        request.resource.data.createdBy == request.auth.uid
+      ) || (
+        request.resource.data.recipientType == 'admin' &&
+        request.resource.data.createdBy == 'guest'
+      );
+      allow update: if isAdmin() || (
+        signedIn() && (
+          (resource.data.recipientType == 'client' && resource.data.recipientId == request.auth.uid &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'updatedAt'])) ||
+          (resource.data.recipientType == 'all' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'updatedAt']))
+        )
+      );
+      allow delete: if isAdmin();
+    }
+  }
+}

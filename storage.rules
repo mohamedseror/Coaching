@@ -1,0 +1,40 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /public/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /videos/{allPaths=**} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /clients/{userId}/{allPaths=**} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if signedIn() && (request.auth.uid == userId || isAdmin());
+    }
+
+match /receipts/{allPaths=**} {
+  // Authenticated uploads only (checkout always requires login).
+  // Size and image-type caps stay as abuse guardrails.
+  allow write: if request.auth != null &&
+    request.resource.size < 5 * 1024 * 1024 &&
+    request.resource.contentType.matches('image/.*');
+
+  allow read: if isAdmin();
+}
+  }
+}

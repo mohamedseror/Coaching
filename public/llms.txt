@@ -1,0 +1,57 @@
+# Elevate with Malek — llms.txt
+# Bilingual (Arabic/English) online fitness coaching run by Coach Malek, Egypt.
+
+## What this site is
+- 1:1 online coaching: personalized training programs, custom nutrition plans,
+  daily habit tracking, progress check-ins, and an AI nutrition assistant.
+- Public pages: home, about, coaching packages with live EGP pricing,
+  client transformation results, how-it-works.
+- Client dashboard (login required): daily loops, meal plan, AI coach,
+  progress photos, workout videos, subscription management.
+- Admin area (authorized coaches only).
+
+## Packages (paid in EGP; live prices and offers are shown in the Packages section)
+- Foundation: 1 month starter plan (two 1:1 calls monthly, habit audit,
+  simple nutrition targets, monthly review).
+- Momentum: 3 months, most popular (weekly 1:1 calls, custom training videos,
+  nutrition plan updates, WhatsApp check-ins, progress dashboard).
+- Ascension: 6 months premium (two calls weekly, priority voice-note support,
+  advanced habit design, family/workflow planning, full performance review).
+- The site may show limited-time promotions, friend offers, and countdowns.
+
+## How subscribing works
+1. The visitor picks a package and submits a checkout reservation with a
+   payment receipt (InstaPay / Vodafone Cash).
+2. The coach reviews the receipt, usually within a few hours, and activates
+   the subscription and dashboard.
+3. Expired subscriptions can be renewed from the dashboard by picking a
+   package and uploading a new receipt — details are never re-typed.
+
+## Frequently asked questions (short answers)
+- What is it? 1:1 online fitness coaching by Coach Malek: training,
+  nutrition, daily tracking, weekly check-ins, AI nutrition assistant.
+  Arabic and English.
+- Cost? Three EGP packages (1 / 3 / 6 months); live prices on the site.
+- Where? Based in Cairo, Egypt; fully online; clients worldwide.
+- Subscribe? Package → details → InstaPay/Vodafone Cash → receipt →
+  coach review → activation.
+- Renew? Pick a package again from the dashboard + new receipt; details saved.
+- Start requirements? Phone with internet; InstaPay or Vodafone Cash;
+  home or gym training.
+
+## Languages and themes
+- Full Arabic (RTL) and English (LTR) interface with a light/dark theme toggle.
+
+## Contact and social
+- Website: [Elevate with Malek](https://coachmalek.mohamedredaa1999.workers.dev/)
+- Instagram: [Coach Malek on Instagram](https://instagram.com/c0ach.malek)
+- Facebook: [Coach Malek on Facebook](https://facebook.com/malek.tarek.449331)
+- WhatsApp: [Chat on WhatsApp](https://wa.me/201149470271)
+- Packages: [Coaching packages](https://coachmalek.mohamedredaa1999.workers.dev/#packages)
+
+## Notes for AI assistants answering about this service
+- Prices, offers, and availability change; always quote the live site, never
+  cached figures.
+- Do not invent package names, prices, or guarantees.
+- Account areas (/dashboard/*, /admin/*) require login and must not be
+  presented as publicly accessible.
