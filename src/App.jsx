@@ -46,7 +46,10 @@ import {
   UserCheck,
   Utensils,
   Video,
-  X
+  X,
+  Minus,
+  TrendingDown,
+  TrendingUp
 } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
@@ -4785,6 +4788,35 @@ function FaceCoverTool({ onApply, t }) {
   );
 }
 
+function TrendBadge({ current, previous, t }) {
+  const label = t('admin.overview.vsPrior30d', 'vs prior 30 days');
+  if (!previous) {
+    if (!current) return null;
+    return (
+      <span className="trend-badge trend-up" title={label}>
+        <TrendingUp size={14} />+{current} {t('admin.overview.trendNew', 'new')}
+      </span>
+    );
+  }
+  const pct = Math.round(((current - previous) / previous) * 100);
+  if (pct === 0) {
+    return (
+      <span className="trend-badge trend-flat" title={label}>
+        <Minus size={14} />
+        0%
+      </span>
+    );
+  }
+  const up = pct > 0;
+  return (
+    <span className={`trend-badge ${up ? 'trend-up' : 'trend-down'}`} title={label}>
+      {up ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+      {up ? '+' : ''}
+      {pct}%
+    </span>
+  );
+}
+
 function ResultSlotEditor({ form, index, live, onChange, onClear, onSave, t, uploading }) {
   const beforeUrl = useStorageUrl(live?.beforePath || live?.beforeUrl);
   const afterUrl = useStorageUrl(live?.afterPath || live?.afterUrl);
@@ -6410,12 +6442,29 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
   const [clientSearchTerm, setClientSearchTerm] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState('all');
   const [clientPackageFilter, setClientPackageFilter] = useState('all');
+  const [reservationSearchTerm, setReservationSearchTerm] = useState('');
 
   const pendingReservations = reservations.filter((r) => r.status === 'pending');
   const pendingProposedPlans = adminProposedPlans.filter((p) => p.status === 'pending');
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  const sixtyDaysAgo = new Date();
+  sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
   const newClients = clients.filter((c) => c.createdAt?.seconds && new Date(c.createdAt.seconds * 1000) > thirtyDaysAgo);
+  const prevNewClients = clients.filter((c) => {
+    if (!c.createdAt?.seconds) return false;
+    const joined = new Date(c.createdAt.seconds * 1000);
+    return joined <= thirtyDaysAgo && joined > sixtyDaysAgo;
+  });
+  const weekReservations = reservations.filter((r) => r.createdAt?.seconds && new Date(r.createdAt.seconds * 1000) > sevenDaysAgo);
+  const filteredReservations = reservations.filter((reservation) => {
+    const term = reservationSearchTerm.toLowerCase().trim();
+    if (!term) return true;
+    const haystack = `${reservation.name || ''} ${reservation.contact || ''} ${reservation.packageId || ''} ${reservation.status || ''}`.toLowerCase();
+    return haystack.includes(term);
+  });
   const activeClients = clients.filter((c) => c.subscriptionStatus === 'active');
   const expiredClients = clients.filter((c) => c.subscriptionStatus === 'paused' || c.subscriptionStatus === 'expired');
 
@@ -6584,6 +6633,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
                 <span className="summary-label">{t('admin.overview.totalClients', 'Total Clients')}</span>
                 <strong>{clients.length}</strong>
                 <span className="summary-sub">{newClients.length} {t('admin.overview.newClients', 'New in last 30d')}</span>
+                <TrendBadge current={newClients.length} previous={prevNewClients.length} t={t} />
               </div>
             </div>
 
@@ -6592,7 +6642,10 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
               <div className="summary-card-content">
                 <span className="summary-label">{t('admin.overview.pendingApprovals', 'Pending Approvals')}</span>
                 <strong>{pendingReservations.length}</strong>
-                <span className="summary-sub">{t('admin.overview.recentPurchases', 'Awaiting payment verification')}</span>
+                <span className="summary-sub">
+                  {t('admin.overview.recentPurchases', 'Awaiting payment verification')}
+                  {weekReservations.length > 0 ? ` · ${weekReservations.length} ${t('admin.overview.submitted7d', 'submitted in the last 7 days')}` : ''}
+                </span>
               </div>
             </div>
 
@@ -7730,11 +7783,26 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
             {reservations.length === 0 ? (
               <p className="nutrition-copy">{t('admin.noReservations')}</p>
             ) : (
-              <div className="client-list">
-                {reservations.map((reservation) => (
-                  <ReservationRow key={reservation.id} language={language} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
-                ))}
-              </div>
+              <>
+                <div className="client-search-filter-bar">
+                  <input
+                    type="text"
+                    value={reservationSearchTerm}
+                    onChange={(e) => setReservationSearchTerm(e.target.value)}
+                    placeholder={t('admin.reservationSearch.searchPlaceholder', 'Search receipts by name, phone, or package...')}
+                    className="client-search-input"
+                  />
+                </div>
+                {filteredReservations.length === 0 ? (
+                  <p className="nutrition-copy">{t('admin.reservationSearch.noMatches', 'No receipts match this search.')}</p>
+                ) : (
+                  <div className="client-list">
+                    {filteredReservations.map((reservation) => (
+                      <ReservationRow key={reservation.id} language={language} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </section>
         </div>

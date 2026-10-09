@@ -650,8 +650,15 @@
       "noAlerts": "كل شيء مكتمل! لا توجد طلبات عاجلة بانتظارك.",
       "recentActivity": "آخر نشاط للعملاء",
       "recentPurchases": "أحدث عمليات الاشتراك",
+      "vsPrior30d": "مقارنة بالـ 30 يوم اللي قبلها",
+      "trendNew": "جديد",
+      "submitted7d": "اتقدموا في آخر 7 أيام",
       "recentPlanRequests": "أحدث طلبات تعديل خطط التغذية",
       "recentUploads": "أحدث صور ومستندات العملاء"
+    },
+    "reservationSearch": {
+      "searchPlaceholder": "دوّر في الإيصالات بالاسم أو التليفون أو الباقة...",
+      "noMatches": "مفيش إيصالات مطابقة للبحث ده."
     },
     "websiteMgmt": {
       "title": "إدارة محتوى الموقع العام",

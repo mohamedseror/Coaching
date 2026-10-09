@@ -651,7 +651,14 @@
       "recentActivity": "Recent Activity",
       "recentPurchases": "Recent Subscriptions & Payments",
       "recentPlanRequests": "Recent Nutrition Plan Requests",
-      "recentUploads": "Recent Photos & Submissions"
+      "recentUploads": "Recent Photos & Submissions",
+      "vsPrior30d": "vs prior 30 days",
+      "trendNew": "new",
+      "submitted7d": "submitted in the last 7 days"
+    },
+    "reservationSearch": {
+      "searchPlaceholder": "Search receipts by name, phone, or package...",
+      "noMatches": "No receipts match this search."
     },
     "websiteMgmt": {
       "title": "Website Content Management",
