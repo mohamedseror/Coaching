@@ -230,6 +230,8 @@
     "name": "Full name",
     "email": "Email",
     "password": "Password",
+    "confirmPassword": "Confirm password",
+    "passwordMismatch": "The two passwords don't match. Try again.",
     "forgotPassword": "Forgot password?",
     "emailNeededForReset": "Enter your email above first, then tap 'Forgot password?'",
     "resetSent": "Password reset email sent. Check your inbox (and spam folder).",
