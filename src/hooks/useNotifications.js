@@ -6,7 +6,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -108,8 +110,9 @@ export function useNotifications(user, isAdmin) {
     };
 
     if (isAdmin) {
-      // Admin listens to all system notifications
-      const qAdmin = query(collection(db, 'notifications'));
+      // Admin listens to recent system notifications only (bounded:
+      // the full history would re-download on every write as it grows).
+      const qAdmin = query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(100));
       const unsub = onSnapshot(
         qAdmin,
         (snapshot) => {
@@ -181,15 +184,30 @@ export function useNotifications(user, isAdmin) {
     };
   }, [user?.uid, isAdmin]);
 
+  // Read state is per-viewer for shared items: an admin opening a client-bound
+  // notification must never clear that client's own unread state (and vice versa).
+  // 'all' broadcasts and admin views of non-admin items track per-user readBy;
+  // owners reading their own direct items (and admins reading admin items) use the
+  // shared `read` flag, exactly as before.
+  const isOwnDirectItem = useCallback(
+    (item) => item && item.recipientType !== 'all' && (item.recipientId === user?.uid || (item.recipientType === 'admin' && isAdmin)),
+    [user?.uid, isAdmin]
+  );
+
+  const shouldUsePersonalRead = useCallback(
+    (item) => item && (item.recipientType === 'all' || !isOwnDirectItem(item)),
+    [isOwnDirectItem]
+  );
+
   const isUnread = useCallback(
     (item) => {
-      if (!user?.uid) return false;
-      if (item.recipientType === 'all') {
+      if (!user?.uid || !item) return false;
+      if (shouldUsePersonalRead(item)) {
         return !Array.isArray(item.readBy) || !item.readBy.includes(user.uid);
       }
       return !item.read;
     },
-    [user?.uid]
+    [user?.uid, shouldUsePersonalRead]
   );
 
   const unreadCount = notifications.filter(isUnread).length;
@@ -202,7 +220,7 @@ export function useNotifications(user, isAdmin) {
 
       try {
         const notifRef = doc(db, 'notifications', notificationId);
-        if (target.recipientType === 'all') {
+        if (shouldUsePersonalRead(target)) {
           await updateDoc(notifRef, {
             readBy: arrayUnion(user.uid),
             updatedAt: serverTimestamp()
@@ -217,7 +235,7 @@ export function useNotifications(user, isAdmin) {
         console.error('Failed to mark notification as read:', err);
       }
     },
-    [notifications, user?.uid]
+    [notifications, user?.uid, shouldUsePersonalRead]
   );
 
   const markAllAsRead = useCallback(async () => {
@@ -229,7 +247,7 @@ export function useNotifications(user, isAdmin) {
       await Promise.all(
         unreadItems.map((item) => {
           const notifRef = doc(db, 'notifications', item.id);
-          if (item.recipientType === 'all') {
+          if (shouldUsePersonalRead(item)) {
             return updateDoc(notifRef, {
               readBy: arrayUnion(user.uid),
               updatedAt: serverTimestamp()
@@ -244,7 +262,7 @@ export function useNotifications(user, isAdmin) {
     } catch (err) {
       console.error('Failed to mark all notifications as read:', err);
     }
-  }, [isUnread, notifications, user?.uid]);
+  }, [isUnread, notifications, user?.uid, shouldUsePersonalRead]);
 
   const deleteNotification = useCallback(
     async (notificationId) => {

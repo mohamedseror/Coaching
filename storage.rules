@@ -28,7 +28,9 @@ service firebase.storage {
     }
 
 match /receipts/{allPaths=**} {
-  allow write: if
+  // Authenticated uploads only (checkout always requires login).
+  // Size and image-type caps stay as abuse guardrails.
+  allow write: if request.auth != null &&
     request.resource.size < 5 * 1024 * 1024 &&
     request.resource.contentType.matches('image/.*');
 

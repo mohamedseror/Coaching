@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://coachmalek.mohamedredaa1999.workers.dev/sitemap.xml

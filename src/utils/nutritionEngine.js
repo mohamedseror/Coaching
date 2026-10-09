@@ -1,3 +1,5 @@
+import { formatLocalDate } from './dateUtils.js';
+
 /**
  * Core Nutrition & Progress Calculation Engine for Elevate with Malek
  * Transferred directly from Reference Project (public/calc.js & public/state.js)
@@ -54,7 +56,7 @@ export function rateBand(w) {
  * Calculates basis weight as average of weigh-ins in the last `days` days (default 14 days).
  * Falls back to latest weigh-in if no entries within window.
  */
-export function basisWeight(ws = [], asOfDate = new Date().toISOString().split('T')[0], days = 14) {
+export function basisWeight(ws = [], asOfDate = formatLocalDate(), days = 14) {
   if (!ws || !ws.length) return null;
   const cut = new Date(asOfDate + 'T12:00:00').getTime() - days * 864e5;
   const win = ws.filter((p) => new Date(p.date + 'T12:00:00').getTime() >= cut);
@@ -156,7 +158,7 @@ export function project(profile, fromW, fromDate) {
     w -= ((tdee - intake) * 7) / 7700;
     d = new Date(d.getTime() + 7 * 864e5);
     pts.push({
-      date: d.toISOString().slice(0, 10),
+      date: formatLocalDate(d),
       w: dir < 0 ? Math.max(w, gw) : Math.min(w, gw)
     });
   }

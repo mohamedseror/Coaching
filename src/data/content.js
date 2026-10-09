@@ -1,15 +1,9 @@
-import before1 from '../assets/before1.png';
-import after1 from '../assets/after1.jpg';
 
-import before2 from '../assets/before2.jpg';
-import after2 from '../assets/after2.jpg';
-
-import before3 from '../assets/before3.png';
-import after3 from '../assets/after3.png';
 
 export const packages = [
   {
     id: 'foundation',
+    durationMonths: 1,
     originalPrice: 3200,
     price: 2500,
     accent: 'sage',
@@ -17,6 +11,7 @@ export const packages = [
   },
   {
     id: 'momentum',
+    durationMonths: 3,
     originalPrice: 5500,
     price: 4500,
     accent: 'brass',
@@ -24,6 +19,7 @@ export const packages = [
   },
   {
     id: 'ascension',
+    durationMonths: 6,
     originalPrice: 9000,
     price: 7500,
     accent: 'plum',
@@ -32,31 +28,15 @@ export const packages = [
 ];
 
 export const stats = [
-  { value: '320+', key: 'clients' },
-  { value: '7', key: 'experience' },
+  { value: '1500+', key: 'clients' },
+  { value: '5+', key: 'experience' },
   { value: '4.9/5', key: 'rating' }
 ];
 
-export const fallbackTransformations = [
-  {
-    id: 'result1',
-    caption: 'Moved from late-night stress eating to a steady training and meal rhythm.',
-    beforePath: before1,
-    afterPath: after1
-  },
-  {
-    id: 'result2',
-    caption: 'Rebuilt morning structure while balancing a demanding sales role.',
-    beforePath: before2,
-    afterPath: after2
-  },
-  {
-    id: 'result3',
-    caption: 'Created a realistic walking, protein, and journaling routine after burnout.',
-    beforePath: before3,
-    afterPath: after3
-  }
-];
+// No bundled fallback images: the public gallery is fed live by the admin-managed
+// `transformations` Firestore docs (result1/result2/result3). Empty slots simply
+// render nothing instead of flashing placeholder images on every load.
+export const fallbackTransformations = [];
 
 export const fallbackVideos = [
   {
@@ -93,8 +73,8 @@ export const paymentDetails = {
 };
 
 export const contactInfo = {
-  whatsappNumber: '+201149470271',
-  whatsappLink: 'https://wa.me/201149470271',
+  whatsappNumber: '+201132663036',
+  whatsappLink: 'https://wa.me/201132663036',
   instagramHandle: 'c0ach.malek',
   instagramLink: 'https://instagram.com/c0ach.malek',
   facebookHandle: 'malek.tarek.449331',

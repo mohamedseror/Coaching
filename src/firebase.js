@@ -15,10 +15,12 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  documentId,
   doc,
   getDoc,
   getDocs,
   getFirestore,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -69,6 +71,13 @@ async function askAiCoach(payload) {
   return result.data;
 }
 
+async function parseMealPlan(payload) {
+  if (!functions) throw new Error('Firebase functions are not configured.');
+  const callable = httpsCallable(functions, 'parseMealPlan');
+  const result = await callable(payload);
+  return result.data;
+}
+
 const ensureFirebase = () => {
   if (!app) {
     throw new Error('Firebase is not configured. Copy .env.example to .env.local and add your project keys.');
@@ -84,6 +93,7 @@ export {
   createUserWithEmailAndPassword,
   db,
   deleteDoc,
+  documentId,
   doc,
   ensureFirebase,
   functions,
@@ -92,11 +102,13 @@ export {
   getDownloadURL,
   googleProvider,
   hasFirebaseConfig,
+  increment,
   limit,
   listAll,
   onAuthStateChanged,
   onSnapshot,
   orderBy,
+  parseMealPlan,
   query,
   ref,
   sendEmailVerification,

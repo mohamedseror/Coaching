@@ -21,10 +21,19 @@ import { createNotification } from '../hooks/useNotifications';
 
 const AuthContext = createContext(null);
 
-const adminEmail = import.meta.env.VITE_ADMIN_EMAIL;
-const normalizedAdminEmail = adminEmail?.trim().toLowerCase();
+const adminEmailRaw = import.meta.env.VITE_ADMIN_EMAIL || '';
+// Supports one or several comma-separated admin emails.
+const normalizedAdminEmails = new Set(
+  String(adminEmailRaw)
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean)
+);
 
-const isAdminEmail = (email) => Boolean(normalizedAdminEmail && email?.trim().toLowerCase() === normalizedAdminEmail);
+const isAdminEmail = (email) => {
+  const normalized = email?.trim().toLowerCase();
+  return Boolean(normalized && normalizedAdminEmails.has(normalized));
+};
 
 async function ensureUserProfile(firebaseUser, displayName) {
   if (!db || !firebaseUser) return null;
@@ -37,6 +46,7 @@ async function ensureUserProfile(firebaseUser, displayName) {
     photoURL: firebaseUser.photoURL || '',
     role: adminAccount ? 'admin' : 'client',
     subscriptionStatus: adminAccount ? 'active' : 'pending',
+    accountApproved: adminAccount ? true : false,
     packageId: 'momentum',
     updatedAt: serverTimestamp()
   };
@@ -59,12 +69,19 @@ async function ensureUserProfile(firebaseUser, displayName) {
   }
 
   const existing = snapshot.data();
-  const role = adminAccount ? 'admin' : existing.role || 'client';
+  // Defense in depth: only allowlisted emails can ever hold the admin role.
+  // Any planted 'admin' value on a non-admin account is reset on every login.
+  const role = adminAccount ? 'admin' : 'client';
   const merged = {
     ...existing,
     ...baseProfile,
     role,
+    // Keep a name the client set (e.g. in onboarding); fall back to auth data.
+    displayName: existing.displayName || baseProfile.displayName,
     subscriptionStatus: existing.subscriptionStatus || baseProfile.subscriptionStatus,
+    // Never overwrite an explicit admin decision; legacy docs without the field
+    // count as approved only if they already hold an active subscription.
+    accountApproved: existing.accountApproved ?? (existing.subscriptionStatus === 'active' ? true : baseProfile.accountApproved),
     packageId: existing.packageId || baseProfile.packageId
   };
   await setDoc(userRef, merged, { merge: true });

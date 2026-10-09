@@ -4,46 +4,68 @@ import {
   Droplets,
   Flame,
   Utensils,
-  Plus,
-  Trash2,
-  Save,
   AlertTriangle,
   Dumbbell,
-  Activity
+  Activity,
+  Check
 } from 'lucide-react';
-import { MEALS, EXTRAS } from '../data/referenceFoods.js';
-import { calculateDailyTotals, getExtraOption } from '../utils/foodStore.js';
 import { macroMismatch } from '../utils/nutritionEngine.js';
-import { doc, getDoc, setDoc, serverTimestamp } from '../firebase';
+import { formatLocalDate } from '../utils/dateUtils.js';
+import { doc, getDoc, setDoc, serverTimestamp, onSnapshot } from '../firebase';
+import { SaveButton } from './SaveButton.jsx';
 
-export function DailyTrackerComponent({ db, profile, t, user }) {
-  const todayStr = new Date().toISOString().split('T')[0];
+const WATER_TARGET_CUPS = 12; // 12 x 250ml = 3.0L (existing assessment semantics, preserved)
+
+const numOrZero = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : 0;
+};
+
+const checkKey = (mealId, itemId) => `${mealId}__${itemId}`;
+
+export function DailyTrackerComponent({ assignedMeals: assignedMealsProp, db, onLogSaved, profile, readOnly = false, t, user }) {
+  const todayStr = formatLocalDate();
   const [logDate, setLogDate] = useState(todayStr);
   const [logSaving, setLogSaving] = useState(false);
+  const [logFailed, setLogFailed] = useState(false);
   const [logMessage, setLogMessage] = useState('');
 
-  // Daily Fields State (matching reference data structure)
-  const [mealPicks, setMealPicks] = useState({ b: 0, bc: 0, s: 0, l: 0, cf: 0, pw: 0, nt: 0, d: 0 });
-  const [selectedExtras, setSelectedExtras] = useState([]); // indices or objects
-  const [customFoods] = useState({ b: [], s: [], l: [], d: [], extras: [] });
+  // Coach-assigned choices (single source: nutritionPlans/{uid}.meals managed by admin).
+  // When passed from Dashboard use it; otherwise subscribe directly (covers admin read-only file view).
+  const [subscribedMeals, setSubscribedMeals] = useState([]);
+  useEffect(() => {
+    if (assignedMealsProp || !db || !user?.uid) return undefined;
+    const planRef = doc(db, 'nutritionPlans', user.uid);
+    const unsubscribe = onSnapshot(
+      planRef,
+      (planSnap) => {
+        if (planSnap.exists() && Array.isArray(planSnap.data().meals)) {
+          setSubscribedMeals(planSnap.data().meals);
+        } else {
+          setSubscribedMeals([]);
+        }
+      },
+      (err) => console.warn('Error loading assigned meals for daily tracking:', err)
+    );
+    return () => unsubscribe();
+  }, [assignedMealsProp, db, user?.uid]);
+  const planMeals = assignedMealsProp || subscribedMeals;
 
-  // Activity & Health State
-  const [waterCups, setWaterCups] = useState(8); // underlying 250ml cups (8 * 250ml = 2.0L)
+  // Fixed daily targets from the client's existing assessment (never change when logging).
+  const targetCalories = numOrZero(profile?.targetCaloriesMin) || 2000;
+  const targetProtein = numOrZero(profile?.targetProteinMin) || 150;
+
+  // Daily progress state — starts at zero for a new day, hydrated from Firestore otherwise.
+  const [completed, setCompleted] = useState({});
+  const [waterCups, setWaterCups] = useState(0);
   const [morningWeight, setMorningWeight] = useState('');
   const [sleepHours, setSleepHours] = useState('');
-  const [steps, setSteps] = useState('');
   const [cardioMins, setCardioMins] = useState('');
   const [workoutDone, setWorkoutDone] = useState(false);
   const [workoutNotes, setWorkoutNotes] = useState('');
   const [generalNotes, setGeneralNotes] = useState('');
 
-  // Manual Macro Override (if client eaten outside standard options)
-  const [manualFat, setManualFat] = useState('');
-  const [manualCarbs, setManualCarbs] = useState('');
-  const [actualCalories, setActualCalories] = useState('');
-  const [actualProtein, setActualProtein] = useState('');
-
-  // Load Daily Log for Selected Date
+  // Load Daily Log for Selected Date (refresh-safe: existing progress is restored, new days start at zero)
   useEffect(() => {
     let active = true;
     async function loadDailyLog() {
@@ -53,60 +75,30 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
         if (active) {
           if (logSnap.exists()) {
             const data = logSnap.data();
-            // Water
+            setCompleted(data.completedItems && typeof data.completedItems === 'object' ? data.completedItems : {});
             if (typeof data.waterCups === 'number') {
               setWaterCups(data.waterCups);
             } else if (typeof data.waterIntakeLiters === 'number') {
               setWaterCups(Math.round(data.waterIntakeLiters / 0.25));
             } else {
-              setWaterCups(8);
+              setWaterCups(0);
             }
-
-            // Meal picks
-            if (data.mealPicks) setMealPicks(data.mealPicks);
-            else setMealPicks({ b: 0, bc: 0, s: 0, l: 0, cf: 0, pw: 0, nt: 0, d: 0 });
-
-            // Extras
-            if (Array.isArray(data.extras)) setSelectedExtras(data.extras);
-            else setSelectedExtras([]);
-
-            // Activity & Health
             setMorningWeight(data.morningWeight ? String(data.morningWeight) : '');
             setSleepHours(data.sleepHours ? String(data.sleepHours) : '');
-            setSteps(data.steps ? String(data.steps) : '');
             setCardioMins(data.cardioMins ? String(data.cardioMins) : '');
             setWorkoutDone(Boolean(data.workoutDone));
             setWorkoutNotes(data.workoutNotes || '');
             setGeneralNotes(data.notes || data.generalNotes || '');
-
-            // Totals
-            if (data.totals) {
-              setActualCalories(data.totals.actualCalories ? String(data.totals.actualCalories) : '');
-              setActualProtein(data.totals.actualProtein ? String(data.totals.actualProtein) : '');
-              setManualFat(data.totals.actualFat ? String(data.totals.actualFat) : '');
-              setManualCarbs(data.totals.actualCarbs ? String(data.totals.actualCarbs) : '');
-            } else {
-              setActualCalories('');
-              setActualProtein('');
-              setManualFat('');
-              setManualCarbs('');
-            }
           } else {
-            // Reset to defaults
-            setWaterCups(8);
-            setMealPicks({ b: 0, bc: 0, s: 0, l: 0, cf: 0, pw: 0, nt: 0, d: 0 });
-            setSelectedExtras([]);
+            // New day: every consumed value starts at zero.
+            setCompleted({});
+            setWaterCups(0);
             setMorningWeight('');
             setSleepHours('');
-            setSteps('');
             setCardioMins('');
             setWorkoutDone(false);
             setWorkoutNotes('');
             setGeneralNotes('');
-            setActualCalories('');
-            setActualProtein('');
-            setManualFat('');
-            setManualCarbs('');
           }
         }
       } catch (err) {
@@ -117,42 +109,48 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
     return () => { active = false; };
   }, [user?.uid, logDate, db]);
 
-  // Calculated Totals from Meal Picks + Extras
-  const calculated = calculateDailyTotals(
-    { ...mealPicks, extras: selectedExtras },
-    customFoods
-  );
+  // Consumption = sum of checked coach-assigned items only. Targets never move.
+  const consumed = { calories: 0, protein: 0, carbs: 0, fats: 0 };
+  (planMeals || []).forEach((meal) => {
+    (meal.items || []).forEach((item) => {
+      if (completed[checkKey(meal.id, item.id)]) {
+        consumed.calories += numOrZero(item.calories);
+        consumed.protein += numOrZero(item.protein);
+        consumed.carbs += numOrZero(item.carbs);
+        consumed.fats += numOrZero(item.fats);
+      }
+    });
+  });
 
-  const finalCals = actualCalories !== '' ? Number(actualCalories) : calculated.k;
-  const finalProt = actualProtein !== '' ? Number(actualProtein) : calculated.p;
-  const finalFat = manualFat !== '' ? Number(manualFat) : calculated.f;
-  const finalCarbs = manualCarbs !== '' ? Number(manualCarbs) : calculated.c;
-
-  const isMismatched = macroMismatch({ k: finalCals, p: finalProt, f: finalFat, c: finalCarbs });
-
-  const handleMealChange = (mealKey, optIndex) => {
-    setMealPicks((prev) => ({ ...prev, [mealKey]: Number(optIndex) }));
+  const remaining = {
+    calories: Math.max(0, targetCalories - consumed.calories),
+    protein: Math.max(0, targetProtein - consumed.protein),
+    water: Math.max(0, WATER_TARGET_CUPS - waterCups)
   };
 
-  const addExtra = (extraIdx) => {
-    setSelectedExtras((prev) => [...prev, extraIdx]);
-  };
+  const isMismatched = macroMismatch({ k: consumed.calories, p: consumed.protein, f: consumed.fats, c: consumed.carbs });
 
-  const removeExtra = (arrayIndex) => {
-    setSelectedExtras((prev) => prev.filter((_, idx) => idx !== arrayIndex));
+  const toggleItem = (mealId, itemId) => {
+    if (readOnly) return;
+    setCompleted((prev) => {
+      const key = checkKey(mealId, itemId);
+      const next = { ...prev };
+      if (next[key]) delete next[key];
+      else next[key] = true;
+      return next;
+    });
   };
 
   const handleSaveLog = async (e) => {
     e.preventDefault();
+    if (readOnly) return;
     if (!db || !user?.uid) return;
     setLogSaving(true);
+    setLogFailed(false);
     setLogMessage('');
 
     try {
-      const targetCals = profile?.targetCaloriesMin || 2000;
-      const targetProt = profile?.targetProteinMin || 150;
       const waterLiters = (waterCups * 250) / 1000;
-
       const logDocRef = doc(db, 'dailyLogs', `${user.uid}_${logDate}`);
       await setDoc(
         logDocRef,
@@ -162,33 +160,41 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
           waterCups,
           waterIntakeLiters: waterLiters,
           waterGoalLiters: 3.0,
-          mealPicks,
-          extras: selectedExtras,
+          completedItems: completed,
+          consumed: {
+            calories: Math.round(consumed.calories),
+            protein: Math.round(consumed.protein),
+            carbs: Math.round(consumed.carbs),
+            fats: Math.round(consumed.fats),
+            waterCups
+          },
+          targetsSnapshot: { calories: targetCalories, protein: targetProtein, waterCups: WATER_TARGET_CUPS },
           morningWeight: morningWeight !== '' ? Number(morningWeight) : null,
           sleepHours: sleepHours !== '' ? Number(sleepHours) : null,
-          steps: steps !== '' ? Number(steps) : null,
           cardioMins: cardioMins !== '' ? Number(cardioMins) : null,
           workoutDone,
           workoutNotes,
           notes: generalNotes,
           totals: {
-            plannedCalories: targetCals,
-            actualCalories: finalCals,
-            plannedProtein: targetProt,
-            actualProtein: finalProt,
-            actualFat: finalFat,
-            actualCarbs: finalCarbs,
-            adherencePercentage: targetCals > 0 ? Math.min(100, Math.round((finalCals / targetCals) * 100)) : 100
+            plannedCalories: targetCalories,
+            actualCalories: Math.round(consumed.calories),
+            plannedProtein: targetProtein,
+            actualProtein: Math.round(consumed.protein),
+            actualFat: Math.round(consumed.fats),
+            actualCarbs: Math.round(consumed.carbs),
+            adherencePercentage: targetCalories > 0 ? Math.min(100, Math.round((consumed.calories / targetCalories) * 100)) : 100
           },
           updatedAt: serverTimestamp()
         },
         { merge: true }
       );
 
+      onLogSaved?.(logDate);
       setLogMessage(t('dashboard.tracking.saveSuccess', 'Daily log saved successfully!'));
       window.setTimeout(() => setLogMessage(''), 3000);
     } catch (err) {
       console.error('Error saving daily log:', err);
+      setLogFailed(true);
       setLogMessage(t('admin.saveError', 'Failed to save daily log.'));
     } finally {
       setLogSaving(false);
@@ -200,25 +206,25 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
       <section className="tool-panel wide explanatory-card">
         <div className="panel-title">
           <Calendar size={20} className="text-accent" />
-          <h2>{t('dashboard.tracking.guideTitle', 'Daily Food, Water & Activity Tracker')}</h2>
+          <h2>{t('dashboard.tracking.guideTitle', 'Today')}</h2>
         </div>
         <div className="guide-box">
           <p>
-            <strong>{t('dashboard.tracking.whatIsThisTitle', 'What is this?')}</strong>{' '}
-            {t('dashboard.tracking.whatIsThisBody', 'Your complete daily diary to log meals, water cups (250ml), workouts, steps, morning weight, and sleep.')}
+            <strong>{t('dashboard.tracking.foodStepTitle', 'Log today')}</strong>{' '}
+            {t('dashboard.tracking.foodStepBody', 'Record what happened today: food, water, body metrics, recovery, and workout completion.')}
           </p>
           <p>
-            <strong>{t('dashboard.tracking.whyUsefulTitle', 'Why is it useful?')}</strong>{' '}
-            {t('dashboard.tracking.whyUsefulBody', 'Tracking daily inputs provides exact metrics for Coach Malek to calculate 14-day rolling averages and target adjustments.')}
+            <strong>{t('dashboard.tracking.progressStepTitle', 'Feeds progress')}</strong>{' '}
+            {t('dashboard.tracking.progressStepBody', 'These entries power your Progress analytics automatically.')}
           </p>
         </div>
       </section>
 
       <section className="tool-panel wide">
-        <form onSubmit={handleSaveLog} className="daily-tracker-form">
+        <form onSubmit={handleSaveLog} className={`daily-tracker-form${readOnly ? ' readonly' : ''}`}>
           <div className="tracker-top-bar">
             <label className="date-picker-label">
-              <span>{t('dashboard.tracking.selectDate', 'Log Date')}</span>
+              <span>{t('dashboard.tracking.selectDate', 'Date')}</span>
               <input
                 type="date"
                 value={logDate}
@@ -228,30 +234,66 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
             </label>
           </div>
 
-          {/* Daily Summary Bar */}
+          {/* Fixed daily targets (Required) — from the client assessment, never change when logging */}
+          <div className="tracker-section-heading">
+            <h3>{t('dashboard.tracking.targetsTitle', 'Daily targets (Required)')}</h3>
+            <span>{t('dashboard.tracking.targetsHint', 'Fixed by your assessment — logging food never changes these')}</span>
+          </div>
           <div className="overview-summary-grid">
             <div className="summary-card">
               <div className="summary-card-icon"><Flame size={20} /></div>
               <div className="summary-card-content">
-                <span className="summary-label">Calories Eaten</span>
-                <strong>{finalCals} kcal</strong>
-                <span className="summary-sub">Target: {profile?.targetCaloriesMin || 1800}-{profile?.targetCaloriesMax || 2200} kcal</span>
+                <span className="summary-label">{t('dashboard.tracking.targetCalories', 'Target calories')}</span>
+                <strong>{targetCalories} kcal</strong>
+                <span className="summary-sub">{t('dashboard.tracking.requiredLabel', 'Required per day')}</span>
               </div>
             </div>
             <div className="summary-card">
               <div className="summary-card-icon"><Utensils size={20} /></div>
               <div className="summary-card-content">
-                <span className="summary-label">Protein Intake</span>
-                <strong>{finalProt} g</strong>
-                <span className="summary-sub">Target: {profile?.targetProteinMin || 140}-{profile?.targetProteinMax || 180} g</span>
+                <span className="summary-label">{t('dashboard.tracking.targetProtein', 'Target protein')}</span>
+                <strong>{targetProtein} g</strong>
+                <span className="summary-sub">{t('dashboard.tracking.requiredLabel', 'Required per day')}</span>
               </div>
             </div>
             <div className="summary-card">
               <div className="summary-card-icon"><Droplets size={20} /></div>
               <div className="summary-card-content">
-                <span className="summary-label">Water Intake</span>
-                <strong>{waterCups} Cups ({((waterCups * 250) / 1000).toFixed(2)} L)</strong>
-                <span className="summary-sub">1 Cup = 250 ml (Target: 3.0 L)</span>
+                <span className="summary-label">{t('dashboard.tracking.targetWater', 'Target water')}</span>
+                <strong>{WATER_TARGET_CUPS} Cups (3.0 L)</strong>
+                <span className="summary-sub">{t('dashboard.tracking.waterCupHint', '1 cup = 250 ml · Target: 3.0 L')}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Actual consumption + remaining for today (start at zero each new day) */}
+          <div className="tracker-section-heading">
+            <h3>{t('dashboard.tracking.consumedTitle', "Today's consumption")}</h3>
+            <span>{t('dashboard.tracking.consumedHint', 'Check items after eating — remaining updates automatically')}</span>
+          </div>
+          <div className="overview-summary-grid">
+            <div className="summary-card">
+              <div className="summary-card-icon"><Flame size={20} /></div>
+              <div className="summary-card-content">
+                <span className="summary-label">{t('dashboard.tracking.caloriesLabel', 'Calories')}</span>
+                <strong>{Math.round(consumed.calories)} kcal {t('dashboard.tracking.consumedSuffix', 'consumed')}</strong>
+                <span className="summary-sub">{t('dashboard.tracking.remainingLabel', 'Remaining')}: {Math.round(remaining.calories)} kcal</span>
+              </div>
+            </div>
+            <div className="summary-card">
+              <div className="summary-card-icon"><Utensils size={20} /></div>
+              <div className="summary-card-content">
+                <span className="summary-label">{t('dashboard.tracking.proteinLabel', 'Protein')}</span>
+                <strong>{Math.round(consumed.protein)} g {t('dashboard.tracking.consumedSuffix', 'consumed')}</strong>
+                <span className="summary-sub">{t('dashboard.tracking.remainingLabel', 'Remaining')}: {Math.round(remaining.protein)} g</span>
+              </div>
+            </div>
+            <div className="summary-card">
+              <div className="summary-card-icon"><Droplets size={20} /></div>
+              <div className="summary-card-content">
+                <span className="summary-label">{t('dashboard.tracking.waterLabel', 'Water')}</span>
+                <strong>{waterCups} Cups {t('dashboard.tracking.consumedSuffix', 'consumed')}</strong>
+                <span className="summary-sub">{t('dashboard.tracking.remainingLabel', 'Remaining')}: {remaining.water} Cups</span>
               </div>
             </div>
           </div>
@@ -263,14 +305,70 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
             </div>
           )}
 
+          {/* Coach-assigned meal & drink choices only — no defaults */}
+          <div className="tracker-meals-box">
+            <h3><Utensils size={18} /> {t('dashboard.tracking.mealsTitle', 'Food choices')}</h3>
+            {(planMeals || []).length === 0 ? (
+              <div className="empty-state-box">
+                <Utensils size={32} />
+                <p>{t('dashboard.tracking.noMealsAssigned', 'No meals assigned yet. Coach Malek will prepare your meals and drinks shortly!')}</p>
+              </div>
+            ) : (
+              <div className="meals-log-grid">
+                {(planMeals || []).map((meal, mealIndex) => (
+                  <div className="meal-log-card" key={meal.id || mealIndex}>
+                    <strong>{meal.title || `${t('dashboard.nutrition.mealFallback', 'Meal')} ${mealIndex + 1}`}</strong>
+                    {meal.notes && <p className="admin-hint">{meal.notes}</p>}
+                    {(meal.items || []).length === 0 ? (
+                      <p className="admin-hint">{t('dashboard.nutrition.emptyMeal', 'No items added to this meal yet.')}</p>
+                    ) : (
+                      (meal.items || []).map((item) => {
+                        const key = checkKey(meal.id, item.id);
+                        const checked = Boolean(completed[key]);
+                        return (
+                          <label className={`meal-check-row${checked ? ' is-checked' : ''}`} key={item.id}>
+                            <input
+                              type="checkbox"
+                              className="meal-check-input"
+                              checked={checked}
+                              disabled={readOnly}
+                              onChange={() => toggleItem(meal.id, item.id)}
+                              aria-label={item.name || t('dashboard.nutrition.unnamedFood', 'Food item')}
+                            />
+                            <span className="meal-check-box" aria-hidden="true">
+                              <Check size={15} />
+                            </span>
+                            <span className="meal-check-text">
+                              <strong>{item.name || t('dashboard.nutrition.unnamedFood', 'Food item')}</strong>
+                              {(item.quantity || item.unit) && (
+                                <span className="meal-check-qty">{[item.quantity, item.unit].filter(Boolean).join(' ')}</span>
+                              )}
+                              <span className="meal-check-macros">
+                                <span>{numOrZero(item.calories)} kcal</span>
+                                <span>{numOrZero(item.protein)}g P</span>
+                                <span>{numOrZero(item.carbs)}g C</span>
+                                <span>{numOrZero(item.fats)}g F</span>
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Water Tracking Section (250ml/cup semantics) */}
           <div className="tracker-subcard">
-            <h3><Droplets size={18} /> {t('dashboard.tracking.waterTitle', 'Water Tracking')}</h3>
-            <p className="admin-hint">Target: 12 Cups (3.0 Liters). Tap buttons to add or remove 250ml cups.</p>
+            <h3><Droplets size={18} /> {t('dashboard.tracking.waterTitle', 'Water')}</h3>
+            <p className="admin-hint">{t('dashboard.tracking.waterHint', 'Target: 12 cups (3.0 liters).')}</p>
             <div className="water-control-row">
               <button
                 type="button"
                 className="switch-button"
+                disabled={readOnly}
                 onClick={() => setWaterCups((prev) => Math.max(0, prev - 1))}
               >
                 - 1 Cup (250ml)
@@ -279,6 +377,7 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
               <button
                 type="button"
                 className="primary-action compact"
+                disabled={readOnly}
                 onClick={() => setWaterCups((prev) => prev + 1)}
               >
                 + 1 Cup (250ml)
@@ -286,107 +385,38 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
             </div>
           </div>
 
-          {/* Meal Selections */}
-          <div className="tracker-meals-box">
-            <h3><Utensils size={18} /> {t('dashboard.tracking.mealsTitle', 'Reference Meals Selection')}</h3>
-            <div className="meals-log-grid">
-              {Object.keys(MEALS).map((mealKey) => {
-                const meal = MEALS[mealKey];
-                const selectedIdx = mealPicks[mealKey] ?? 0;
-                return (
-                  <div className="meal-log-card" key={mealKey}>
-                    <strong>{meal.name}</strong>
-                    <p className="admin-hint">{meal.note}</p>
-                    <select
-                      value={selectedIdx}
-                      onChange={(e) => handleMealChange(mealKey, e.target.value)}
-                    >
-                      {meal.opts.map((opt, idx) => (
-                        <option key={idx} value={idx}>
-                          {opt.t} ({opt.k} kcal · {opt.p}g P · {opt.f || 0}g F · {opt.c || 0}g C)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Extras Selection */}
-          <div className="tracker-subcard">
-            <h3><Plus size={18} /> {t('dashboard.tracking.extrasTitle', 'Extras & Additional Snacks')}</h3>
-            <div className="extras-button-grid">
-              {EXTRAS.map((extra, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  className="switch-button extra-pick-btn"
-                  onClick={() => addExtra(idx)}
-                >
-                  + {extra.t} ({extra.k} kcal)
-                </button>
-              ))}
-            </div>
-
-            {selectedExtras.length > 0 && (
-              <div className="selected-extras-list">
-                <strong>Added Extras:</strong>
-                <ul>
-                  {selectedExtras.map((extraItem, arrayIdx) => {
-                    const opt = typeof extraItem === 'object' ? extraItem : getExtraOption(extraItem, customFoods);
-                    return (
-                      <li key={arrayIdx} className="selected-extra-row">
-                        <span>{opt?.t} — {opt?.k} kcal ({opt?.p}g P, {opt?.f || 0}g F, {opt?.c || 0}g C)</span>
-                        <button type="button" className="icon-button danger" onClick={() => removeExtra(arrayIdx)}>
-                          <Trash2 size={14} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
-          </div>
-
           {/* Health & Body Metrics Tracking */}
           <div className="tracker-subcard">
-            <h3><Activity size={18} /> Morning Metrics & Health Tracking</h3>
+            <h3><Activity size={18} /> {t('dashboard.tracking.bodyRecoveryTitle', 'Body & recovery')}</h3>
             <div className="wizard-form-grid compact-grid">
               <label>
-                Morning Weight (kg)
+                {t('dashboard.tracking.morningWeight', 'Morning weight (kg)')}
                 <input
                   type="number"
                   step="0.1"
                   value={morningWeight}
+                  disabled={readOnly}
                   onChange={(e) => setMorningWeight(e.target.value)}
                   placeholder="e.g. 84.5"
                 />
               </label>
               <label>
-                Sleep Duration (Hours)
+                {t('dashboard.tracking.sleepDuration', 'Sleep duration (hours)')}
                 <input
                   type="number"
                   step="0.5"
                   value={sleepHours}
+                  disabled={readOnly}
                   onChange={(e) => setSleepHours(e.target.value)}
                   placeholder="e.g. 7.5"
                 />
               </label>
               <label>
-                Daily Steps
-                <input
-                  type="number"
-                  value={steps}
-                  onChange={(e) => setSteps(e.target.value)}
-                  placeholder="e.g. 10000"
-                />
-              </label>
-              <label>
-                Cardio Session (Minutes)
+                {t('dashboard.tracking.cardioMinutes', 'Cardio session (minutes)')}
                 <input
                   type="number"
                   value={cardioMins}
+                  disabled={readOnly}
                   onChange={(e) => setCardioMins(e.target.value)}
                   placeholder="e.g. 30"
                 />
@@ -396,30 +426,38 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
 
           {/* Workout & Daily Notes */}
           <div className="tracker-subcard">
-            <h3><Dumbbell size={18} /> Workout Execution & Notes</h3>
+            <h3><Dumbbell size={18} /> {t('dashboard.tracking.workoutNotesTitle', 'Workout & notes')}</h3>
             <div className="notes-field-group">
-              <label className="checkbox-field-label">
+              <label className={`meal-check-row${workoutDone ? ' is-checked' : ''}`}>
                 <input
                   type="checkbox"
+                  className="meal-check-input"
                   checked={workoutDone}
+                  disabled={readOnly}
                   onChange={(e) => setWorkoutDone(e.target.checked)}
+                  aria-label={t('dashboard.tracking.workoutDoneLabel', 'Workout session completed today')}
                 />
-                <strong>Workout session completed today</strong>
+                <span className="meal-check-box" aria-hidden="true">
+                  <Check size={15} />
+                </span>
+                <strong>{t('dashboard.tracking.workoutDoneLabel', 'Workout session completed today')}</strong>
               </label>
               <label>
-                Workout / Technique Notes
+                {t('dashboard.tracking.workoutNotesLabel', 'Workout / technique notes')}
                 <textarea
                   rows={2}
                   value={workoutNotes}
+                  disabled={readOnly}
                   onChange={(e) => setWorkoutNotes(e.target.value)}
                   placeholder="e.g. Completed Chest & Shoulders, hit 80kg bench press for 8 reps..."
                 />
               </label>
               <label>
-                General Daily Notes
+                {t('dashboard.tracking.generalNotesLabel', 'General daily notes')}
                 <textarea
                   rows={2}
                   value={generalNotes}
+                  disabled={readOnly}
                   onChange={(e) => setGeneralNotes(e.target.value)}
                   placeholder="e.g. Energy levels felt great throughout the day, low hunger..."
                 />
@@ -427,13 +465,17 @@ export function DailyTrackerComponent({ db, profile, t, user }) {
             </div>
           </div>
 
-          <div className="wizard-actions">
-            <span />
-            <button className="primary-action compact" type="submit" disabled={logSaving}>
-              <Save size={16} />
-              {logSaving ? t('admin.uploading', 'Saving...') : t('dashboard.tracking.saveLog', 'Save Daily Log')}
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="wizard-actions">
+              <span />
+              <SaveButton
+                saving={logSaving}
+                failed={logFailed}
+                idleText={t('dashboard.tracking.saveLog', 'Save Day')}
+                savedText={t('dashboard.tracking.savedLabel', 'Saved')}
+              />
+            </div>
+          )}
           {logMessage && <p className="form-status">{logMessage}</p>}
         </form>
       </section>
