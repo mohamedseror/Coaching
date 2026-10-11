@@ -48,6 +48,7 @@ import {
   Video,
   X,
   Minus,
+  Smartphone,
   TrendingDown,
   TrendingUp
 } from 'lucide-react';
@@ -3237,6 +3238,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
           {mode === 'login' ? t('auth.switchToSignup') : t('auth.switchToLogin')}
         </button>
         <button className="switch-button" type="button" onClick={() => { setMode('phone'); setPhoneStep('number'); setError(''); setResetStatus(''); }}>
+          <Smartphone size={16} />
           {t('auth.usePhone')}
         </button>
         {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
