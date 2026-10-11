@@ -2967,7 +2967,11 @@ const authErrorMap = {
   'auth/too-many-requests': 'tooManyRequests',
   'auth/unauthorized-domain': 'unauthorizedDomain',
   'auth/popup-closed-by-user': 'popupClosed',
-  'auth/network-request-failed': 'network'
+  'auth/network-request-failed': 'network',
+  'auth/invalid-phone-number': 'invalidPhone',
+  'auth/invalid-verification-code': 'invalidCode',
+  'auth/code-expired': 'codeExpired',
+  'auth/operation-not-allowed': 'providerDisabled'
 };
 
 function friendlyAuthError(error, t) {
@@ -3004,6 +3008,11 @@ function AuthSection({ onDashboard, setOpen, t }) {
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
   const [error, setError] = useState('');
   const [resetStatus, setResetStatus] = useState('');
+  const [phone, setPhone] = useState('');
+  const [phoneStep, setPhoneStep] = useState('number');
+  const [code, setCode] = useState('');
+  const [confirmation, setConfirmation] = useState(null);
+  const verifierRef = useRef(null);
 
   useEffect(() => {
     if (auth.user) {
@@ -3011,6 +3020,15 @@ function AuthSection({ onDashboard, setOpen, t }) {
       onDashboard();
     }
   }, [auth.user, onDashboard, setOpen]);
+
+  useEffect(() => () => {
+    try {
+      verifierRef.current?.clear();
+    } catch {
+      /* already cleared */
+    }
+    verifierRef.current = null;
+  }, []);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -3054,6 +3072,38 @@ function AuthSection({ onDashboard, setOpen, t }) {
     }
   }
 
+  async function handleSendCode() {
+    setError('');
+    setResetStatus('');
+    try {
+      if (!auth.configured) throw new Error(t('auth.configMissing'));
+      if (!phone || phone.replace(/\D/g, '').length < 8) throw { code: 'auth/invalid-phone-number' };
+      try {
+        verifierRef.current?.clear();
+      } catch {
+        /* already cleared */
+      }
+      const verifier = auth.createPhoneVerifier('auth-recaptcha');
+      verifierRef.current = verifier;
+      const conf = await auth.sendPhoneCode(phone, verifier);
+      setConfirmation(conf);
+      setPhoneStep('code');
+      setResetStatus(t('auth.codeSent'));
+    } catch (err) {
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
+    }
+  }
+
+  async function handleVerifyCode() {
+    setError('');
+    try {
+      if (!confirmation) throw { code: 'auth/code-expired' };
+      await auth.confirmPhoneCode(confirmation, code.trim());
+    } catch (err) {
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
+    }
+  }
+
   return (
     <div className="auth-split">
       <div className="auth-brand">
@@ -3084,6 +3134,57 @@ function AuthSection({ onDashboard, setOpen, t }) {
           <p>{t('auth.subtitle')}</p>
           {!hasFirebaseConfig && <p className="config-note">{t('auth.configMissing')}</p>}
         </div>
+      {mode === 'phone' ? (
+        <div className="auth-form">
+          {phoneStep === 'number' ? (
+            <>
+              <label className="auth-field">
+                <span className="auth-field-label">{t('auth.phoneNumber')}</span>
+                <PhoneInput
+                  defaultCountry="eg"
+                  value={phone}
+                  onChange={setPhone}
+                  enableSearch
+                  inputProps={{ required: true, name: 'phone' }}
+                />
+              </label>
+              <div id="auth-recaptcha" />
+              <button className="primary-action" type="button" onClick={handleSendCode}>
+                <MessageCircle size={18} />
+                {t('auth.sendCode')}
+              </button>
+            </>
+          ) : (
+            <>
+              <label className="auth-field">
+                <span className="auth-field-label">{t('auth.codeLabel')}</span>
+                <span className="auth-field-wrap">
+                  <MessageCircle size={18} />
+                  <input
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                    required
+                  />
+                </span>
+              </label>
+              <button className="primary-action" type="button" onClick={handleVerifyCode}>
+                <Check size={18} />
+                {t('auth.verifyCode')}
+              </button>
+              <button className="switch-button" type="button" onClick={() => { setPhoneStep('number'); setError(''); }}>
+                {t('auth.wrongNumber')}
+              </button>
+            </>
+          )}
+          {resetStatus && <p className="form-status">{resetStatus}</p>}
+          <button className="switch-button" type="button" onClick={() => { setMode('login'); setError(''); }}>
+            {t('auth.backToEmail')}
+          </button>
+          {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
+        </div>
+      ) : (
       <form onSubmit={handleSubmit} className="auth-form">
         {mode === 'signup' && (
           <label className="auth-field">
@@ -3134,8 +3235,12 @@ function AuthSection({ onDashboard, setOpen, t }) {
         <button className="switch-button" type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setForm((current) => ({ ...current, confirm: '' })); }}>
           {mode === 'login' ? t('auth.switchToSignup') : t('auth.switchToLogin')}
         </button>
+        <button className="switch-button" type="button" onClick={() => { setMode('phone'); setPhoneStep('number'); setError(''); setResetStatus(''); }}>
+          {t('auth.usePhone')}
+        </button>
         {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
       </form>
+      )}
       </div>
     </div>
   );

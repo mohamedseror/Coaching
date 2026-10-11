@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  RecaptchaVerifier,
   getAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -85,6 +87,7 @@ const ensureFirebase = () => {
 };
 
 export {
+  RecaptchaVerifier,
   addDoc,
   askAiCoach,
   auth,
@@ -116,6 +119,7 @@ export {
   serverTimestamp,
   setDoc,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
   storage,

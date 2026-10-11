@@ -243,6 +243,14 @@
     "switchToSignup": "Need an account?",
     "switchToLogin": "Already have an account?",
     "configMissing": "Firebase config is missing. Add .env.local to enable live auth.",
+    "usePhone": "Continue with phone",
+    "backToEmail": "Back to email login",
+    "phoneNumber": "Phone number",
+    "sendCode": "Send code",
+    "codeSent": "Code sent by SMS. Enter it below.",
+    "codeLabel": "Verification code",
+    "verifyCode": "Verify",
+    "wrongNumber": "Wrong number? Go back",
     "brand": {
       "tagline": "Your coaching hub — training, nutrition, and check-ins in one place.",
       "p1": "Personalized training programs",
@@ -258,6 +266,10 @@
       "unauthorizedDomain": "This site isn't approved for Google sign-in yet. Please try email and password, or contact Malek.",
       "popupClosed": "The sign-in window was closed before finishing. Please try again.",
       "network": "Connection issue — please check your internet and try again.",
+      "invalidPhone": "That phone number doesn't look right. Include your country code.",
+      "invalidCode": "That code isn't right. Check the SMS and try again.",
+      "codeExpired": "That code expired. Please request a new one.",
+      "providerDisabled": "This login method isn't enabled yet. Please use email and password, or contact Malek.",
       "generic": "Something went wrong. Please try again."
     }
   },

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  RecaptchaVerifier,
   auth,
   createUserWithEmailAndPassword,
   db,
@@ -13,6 +14,7 @@ import {
   serverTimestamp,
   setDoc,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
   updateProfile
@@ -171,6 +173,20 @@ export function AuthProvider({ children }) {
         setAuthError('');
         const credentials = await signInWithPopup(auth, googleProvider);
         const profileData = await ensureUserProfile(credentials.user);
+        setProfile(profileData);
+        return credentials.user;
+      },
+      createPhoneVerifier(containerId) {
+        return new RecaptchaVerifier(auth, containerId, { size: 'invisible' });
+      },
+      async sendPhoneCode(phoneNumber, verifier) {
+        setAuthError('');
+        return signInWithPhoneNumber(auth, phoneNumber, verifier);
+      },
+      async confirmPhoneCode(confirmation, code) {
+        setAuthError('');
+        const credentials = await confirmation.confirm(code);
+        const profileData = await ensureUserProfile(credentials.user, credentials.user.phoneNumber);
         setProfile(profileData);
         return credentials.user;
       },
