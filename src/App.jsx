@@ -3249,16 +3249,18 @@ function AuthSection({ onDashboard, setOpen, t }) {
           <LogIn size={18} />
           {mode === 'login' ? t('auth.login') : t('auth.signup')}
         </button>
-        <button className="google-button" type="button" onClick={handleGoogle}>
-          <GoogleMark />
-          {t('auth.google')}
-        </button>
+        <div className="social-row">
+          <button className="google-button" type="button" onClick={handleGoogle}>
+            <GoogleMark />
+            {t('auth.google')}
+          </button>
+          <button className="phone-button" type="button" onClick={() => { setMode('phone'); setPhoneStep('number'); setError(''); setResetStatus(''); }}>
+            <Smartphone size={18} />
+            {t('auth.usePhone')}
+          </button>
+        </div>
         <button className="switch-button" type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setForm((current) => ({ ...current, confirm: '' })); }}>
           {mode === 'login' ? t('auth.switchToSignup') : t('auth.switchToLogin')}
-        </button>
-        <button className="switch-button" type="button" onClick={() => { setMode('phone'); setPhoneStep('number'); setError(''); setResetStatus(''); }}>
-          <Smartphone size={16} />
-          {t('auth.usePhone')}
         </button>
         {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
       </form>

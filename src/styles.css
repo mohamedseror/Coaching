@@ -3073,6 +3073,49 @@ textarea:focus {
   color: var(--ink);
 }
 
+/* Side-by-side social login buttons (Google + phone). */
+.social-row {
+  display: flex;
+  gap: 10px;
+}
+
+.social-row .google-button,
+.social-row .phone-button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.phone-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--field-border);
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.phone-button svg {
+  flex: none;
+  color: var(--brass);
+}
+
+.social-row .google-button:hover,
+.social-row .phone-button:hover {
+  border-color: var(--brass);
+}
+
+@media (max-width: 480px) {
+  .social-row {
+    flex-direction: column;
+  }
+}
+
 .switch-button {
   min-height: 38px;
   border: 0;
