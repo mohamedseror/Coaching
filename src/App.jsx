@@ -2519,14 +2519,27 @@ function PackageEditor({ form, language, onPatch, onSave, onSelectPackage, overr
             <input value={form.friendsGiftText} onChange={(event) => onPatch({ friendsGiftText: event.target.value })} placeholder={t('admin.friendsGiftPlaceholder', 'e.g. T-shirt gift')} />
           </label>
           <label>
-            {t('admin.tshirtImageLabel', 'T-shirt image')}
-            <input type="file" accept="image/*" onChange={(event) => onPatch({ friendsTshirtImageFile: event.target.files?.[0] || null })} />
+            {t('admin.tshirtImageLabel', 'T-shirt image')} ({t('admin.optionalLabel', 'optional')})
+            <input
+              key={form.friendsTshirtImageUrl || 'empty'}
+              type="file"
+              accept="image/*"
+              onChange={(event) => onPatch({ friendsTshirtImageFile: event.target.files?.[0] || null })}
+            />
           </label>
         </div>
         {form.friendsTshirtImageUrl && (
           <div className="offer-image-preview">
             <img src={form.friendsTshirtImageUrl} alt={t('admin.tshirtImageLabel', 'T-shirt image')} loading="lazy" decoding="async" />
             <span>{t('admin.currentTshirtImage', 'Current T-shirt image')}</span>
+            <button
+              className="icon-button danger"
+              type="button"
+              onClick={() => onPatch({ friendsTshirtImageUrl: '', friendsTshirtImageFile: null })}
+              title={t('admin.removeTshirtImage', 'Remove image')}
+            >
+              <Trash2 size={16} />
+            </button>
           </div>
         )}
       </details>

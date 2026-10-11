@@ -946,6 +946,8 @@
     "friendsGiftPlaceholder": "e.g. T-shirt gift",
     "tshirtImageLabel": "T-shirt image",
     "currentTshirtImage": "Current T-shirt image",
+    "removeTshirtImage": "Remove image",
+    "optionalLabel": "optional",
     "package": "Package",
     "category": "Category",
     "categoryPlaceholder": "e.g. Strength, Mobility, Nutrition",
