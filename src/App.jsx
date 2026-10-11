@@ -2971,7 +2971,8 @@ const authErrorMap = {
   'auth/invalid-phone-number': 'invalidPhone',
   'auth/invalid-verification-code': 'invalidCode',
   'auth/code-expired': 'codeExpired',
-  'auth/operation-not-allowed': 'providerDisabled'
+  'auth/operation-not-allowed': 'providerDisabled',
+  'auth/quota-exceeded': 'smsQuota'
 };
 
 function friendlyAuthError(error, t) {

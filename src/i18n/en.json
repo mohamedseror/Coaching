@@ -270,6 +270,7 @@
       "invalidCode": "That code isn't right. Check the SMS and try again.",
       "codeExpired": "That code expired. Please request a new one.",
       "providerDisabled": "This login method isn't enabled yet. Please use email and password, or contact Malek.",
+      "smsQuota": "Daily SMS limit reached. Please try again tomorrow, or log in with email.",
       "generic": "Something went wrong. Please try again."
     }
   },
