@@ -3112,6 +3112,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
       setPhoneStep('code');
       setResetStatus(t('auth.codeSent'));
     } catch (err) {
+      console.error('[phone-auth] send-code failed:', err?.code, err?.message);
       setError(err.code ? friendlyAuthError(err, t) : err.message);
     }
   }
