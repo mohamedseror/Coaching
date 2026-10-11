@@ -207,6 +207,7 @@
     "phoneHint": "Enter exactly 11 digits, without the country code.",
     "phoneInvalid": "Please enter a valid 11-digit phone number.",
     "receiptRequired": "Please upload your payment receipt before submitting.",
+    "alreadyPending": "You already have a request under review. Please wait for the coach's response before submitting a new one.",
     "method": "Payment method",
     "sendTo": "Send payment to:",
     "receipt": "Upload your payment receipt",

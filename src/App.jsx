@@ -2798,6 +2798,25 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
     try {
       if (!db) throw new Error(t('checkout.notConfigured'));
 
+      // Idempotency guard (rate limiting): one pending review at a time, checked
+      // BEFORE the receipt upload so spam attempts cost nothing. Renewals pass
+      // naturally because expired users have no pending reservation.
+      if (user?.uid) {
+        try {
+          const existing = await getDocs(query(collection(db, 'checkoutReservations'), where('userId', '==', user.uid)));
+          let hasPending = false;
+          existing.forEach((item) => {
+            if ((item.data() || {}).status === 'pending') hasPending = true;
+          });
+          if (hasPending) {
+            setSubmitError(t('checkout.alreadyPending'));
+            return;
+          }
+        } catch {
+          // Non-fatal: if the check itself fails, let the submission proceed.
+        }
+      }
+
       const receiptPath = await uploadToCloudinary(receipt, 'image', 'receipts');
       const fullContact = `+${phone}`;
 
