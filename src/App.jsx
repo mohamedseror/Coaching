@@ -3030,6 +3030,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
   const [error, setError] = useState('');
   const [resetStatus, setResetStatus] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneName, setPhoneName] = useState('');
   const [phoneStep, setPhoneStep] = useState('number');
   const [code, setCode] = useState('');
   const [confirmation, setConfirmation] = useState(null);
@@ -3119,7 +3120,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
     setError('');
     try {
       if (!confirmation) throw { code: 'auth/code-expired' };
-      await auth.confirmPhoneCode(confirmation, code.trim());
+      await auth.confirmPhoneCode(confirmation, code.trim(), phoneName);
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
     }
@@ -3159,6 +3160,13 @@ function AuthSection({ onDashboard, setOpen, t }) {
         <div className="auth-form">
           {phoneStep === 'number' ? (
             <>
+              <label className="auth-field">
+                <span className="auth-field-label">{t('auth.name')}</span>
+                <span className="auth-field-wrap">
+                  <UserRound size={18} />
+                  <input value={phoneName} onChange={(event) => setPhoneName(event.target.value)} required autoComplete="name" />
+                </span>
+              </label>
               <label className="auth-field">
                 <span className="auth-field-label">{t('auth.phoneNumber')}</span>
                 <PhoneInput

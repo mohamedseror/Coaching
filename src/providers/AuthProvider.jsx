@@ -183,10 +183,13 @@ export function AuthProvider({ children }) {
         setAuthError('');
         return signInWithPhoneNumber(auth, phoneNumber, verifier);
       },
-      async confirmPhoneCode(confirmation, code) {
+      async confirmPhoneCode(confirmation, code, displayName) {
         setAuthError('');
         const credentials = await confirmation.confirm(code);
-        const profileData = await ensureUserProfile(credentials.user, credentials.user.phoneNumber);
+        const profileData = await ensureUserProfile(
+          credentials.user,
+          (displayName || '').trim() || credentials.user.phoneNumber
+        );
         setProfile(profileData);
         return credentials.user;
       },
