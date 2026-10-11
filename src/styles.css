@@ -3073,6 +3073,11 @@ textarea:focus {
   color: var(--ink);
 }
 
+.primary-action:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* Side-by-side social login buttons (Google + phone). */
 .social-row {
   display: flex;

@@ -3034,6 +3034,10 @@ function AuthSection({ onDashboard, setOpen, t }) {
   const [phoneStep, setPhoneStep] = useState('number');
   const [code, setCode] = useState('');
   const [confirmation, setConfirmation] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [codeAttempts, setCodeAttempts] = useState(0);
   const verifierRef = useRef(null);
 
   useEffect(() => {
@@ -3051,6 +3055,12 @@ function AuthSection({ onDashboard, setOpen, t }) {
     }
     verifierRef.current = null;
   }, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const id = setTimeout(() => setCooldown((left) => left - 1), 1000);
+    return () => clearTimeout(id);
+  }, [cooldown]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -3095,8 +3105,10 @@ function AuthSection({ onDashboard, setOpen, t }) {
   }
 
   async function handleSendCode() {
+    if (sending || cooldown > 0) return;
     setError('');
     setResetStatus('');
+    setSending(true);
     try {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
       if (!phone || phone.replace(/\D/g, '').length < 8) throw { code: 'auth/invalid-phone-number' };
@@ -3108,19 +3120,43 @@ function AuthSection({ onDashboard, setOpen, t }) {
       const conf = await auth.sendPhoneCode(phone, verifierRef.current);
       setConfirmation(conf);
       setPhoneStep('code');
+      setCodeAttempts(0);
+      setCooldown(60);
       setResetStatus(t('auth.codeSent'));
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
+    } finally {
+      setSending(false);
     }
   }
 
   async function handleVerifyCode() {
+    if (verifying) return;
     setError('');
+    setVerifying(true);
     try {
       if (!confirmation) throw { code: 'auth/code-expired' };
       await auth.confirmPhoneCode(confirmation, code.trim(), phoneName);
     } catch (err) {
+      const nextAttempts = codeAttempts + 1;
+      setCodeAttempts(nextAttempts);
+      if (nextAttempts >= 5) {
+        // Too many wrong codes: force a fresh code instead of hammering.
+        try {
+          verifierRef.current?.clear();
+        } catch {
+          /* already cleared */
+        }
+        verifierRef.current = null;
+        setConfirmation(null);
+        setCode('');
+        setCodeAttempts(0);
+        setPhoneStep('number');
+        setCooldown(60);
+      }
       setError(err.code ? friendlyAuthError(err, t) : err.message);
+    } finally {
+      setVerifying(false);
     }
   }
 
@@ -3176,9 +3212,15 @@ function AuthSection({ onDashboard, setOpen, t }) {
                 />
               </label>
               <div id="auth-recaptcha" />
-              <button className="primary-action" type="button" onClick={handleSendCode}>
+              <button className="primary-action" type="button" onClick={handleSendCode} disabled={sending || cooldown > 0}>
                 <MessageCircle size={18} />
-                {t('auth.sendCode')}
+                {sending
+                  ? t('auth.sendingCode', 'Sending…')
+                  : cooldown > 0
+                    ? t('auth.resendIn', 'Resend code in {s}s').replace('{s}', String(cooldown))
+                    : confirmation
+                      ? t('auth.resendCode', 'Resend code')
+                      : t('auth.sendCode')}
               </button>
             </>
           ) : (
@@ -3196,7 +3238,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
                   />
                 </span>
               </label>
-              <button className="primary-action" type="button" onClick={handleVerifyCode}>
+              <button className="primary-action" type="button" onClick={handleVerifyCode} disabled={verifying}>
                 <Check size={18} />
                 {t('auth.verifyCode')}
               </button>
