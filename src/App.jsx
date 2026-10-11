@@ -3100,14 +3100,12 @@ function AuthSection({ onDashboard, setOpen, t }) {
     try {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
       if (!phone || phone.replace(/\D/g, '').length < 8) throw { code: 'auth/invalid-phone-number' };
-      try {
-        verifierRef.current?.clear();
-      } catch {
-        /* already cleared */
+      // Reuse a single verifier: rendering a new widget on every retry throws
+      // "reCAPTCHA has already been rendered in this element".
+      if (!verifierRef.current) {
+        verifierRef.current = auth.createPhoneVerifier('auth-recaptcha');
       }
-      const verifier = auth.createPhoneVerifier('auth-recaptcha');
-      verifierRef.current = verifier;
-      const conf = await auth.sendPhoneCode(phone, verifier);
+      const conf = await auth.sendPhoneCode(phone, verifierRef.current);
       setConfirmation(conf);
       setPhoneStep('code');
       setResetStatus(t('auth.codeSent'));
