@@ -78,6 +78,12 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Global AI defaults (e.g. systemSettings/aiConfig). Admin-only: the
+    // backend reads this via the Admin SDK, the admin UI reads/writes it.
+    match /systemSettings/{docId} {
+      allow read, write: if isAdmin();
+    }
+
     match /transformations/{itemId} {
       allow read: if true;
       allow write: if isAdmin();

@@ -2778,7 +2778,7 @@ function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPa
     return () => {
       active = false;
     };
-  }, [db, user?.uid, phone]);
+  }, [user?.uid, phone]);
 
   async function submitReservation(event) {
     event.preventDefault();
@@ -5522,6 +5522,23 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileFailed, setProfileFailed] = useState(false);
   const [aiLimitSaving, setAiLimitSaving] = useState(false);
+  const [globalDailyLimit, setGlobalDailyLimit] = useState(null);
+
+  useEffect(() => {
+    if (!db || !isAdmin || adminTab !== 'settings') return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, 'systemSettings', 'aiConfig'));
+        if (!cancelled) setGlobalDailyLimit(snap.exists() ? Number(snap.data()?.globalDailyLimit) || 10 : 10);
+      } catch {
+        if (!cancelled) setGlobalDailyLimit(10);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, adminTab]);
   const [aiLimitFailed, setAiLimitFailed] = useState(false);
   const [status, setStatus] = useState('');
   const [uploadingTasks, setUploadingTasks] = useState({});
@@ -5619,7 +5636,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
     }
     async function loadProposedPlans() {
       if (!db || !isAdmin) return;
-      const snapshot = await getDocs(collection(db, 'proposedPlans'));
+      const snapshot = await getDocs(query(collection(db, 'proposedPlans'), orderBy('createdAt', 'desc'), limit(100)));
       if (!cancelled) {
         const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
         rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
@@ -5654,7 +5671,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
     let cancelled = false;
     async function loadVideos() {
       if (!db || !isAdmin) return;
-      const snapshot = await getDocs(collection(db, 'videos'));
+      const snapshot = await getDocs(query(collection(db, 'videos'), orderBy('createdAt', 'desc'), limit(100)));
       if (!cancelled) {
         const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
         rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
@@ -5664,7 +5681,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
     async function loadFoods() {
       if (!db || !isAdmin) return;
       try {
-        const snapshot = await getDocs(collection(db, 'foods'));
+        const snapshot = await getDocs(query(collection(db, 'foods'), orderBy('name'), limit(500)));
         if (!cancelled) {
           const rows = snapshot.docs.map((item) => ({ id: item.id, ...normalizeFoodDoc({ id: item.id, ...item.data() }) }));
           rows.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
@@ -8280,6 +8297,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
                   const fd = new FormData(e.target);
                   const limitVal = Number(fd.get('globalDailyLimit')) || 10;
                   await setDoc(doc(db, 'systemSettings', 'aiConfig'), { globalDailyLimit: limitVal, updatedAt: serverTimestamp() }, { merge: true });
+                  setGlobalDailyLimit(limitVal);
                   setStatus(t('admin.saved'));
                 } catch (err) {
                   setAiLimitFailed(true);
@@ -8291,7 +8309,14 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
             >
               <label>
                 {t('admin.aiAdmin.setDailyLimit', 'Default Daily Question Limit')}
-                <input name="globalDailyLimit" type="number" defaultValue={10} min={1} max={100} />
+                <input
+                  name="globalDailyLimit"
+                  type="number"
+                  key={String(globalDailyLimit ?? 'loading')}
+                  defaultValue={globalDailyLimit ?? 10}
+                  min={1}
+                  max={100}
+                />
               </label>
               <SaveButton
                 saving={aiLimitSaving}
