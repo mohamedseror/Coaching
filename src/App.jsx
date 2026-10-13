@@ -2107,14 +2107,19 @@ function Faq({ t }) {
         <p className="eyebrow">{t('faq.eyebrow')}</p>
         <h2 id="faq-heading">{t('faq.title')}</h2>
       </Reveal>
-      <div className="faq-list">
-        {items.map((item) => (
-          <details className="faq-item" key={item.q}>
-            <summary>{item.q}</summary>
-            <p className="faq-answer">{item.a}</p>
-          </details>
-        ))}
-      </div>
+      <Reveal className="faq-panel">
+        <div className="faq-list">
+          {items.map((item, index) => (
+            <details className="faq-item" key={item.q} open={index === 0}>
+              <summary>
+                <span className="faq-index">{String(index + 1).padStart(2, '0')}</span>
+                <span className="faq-question">{item.q}</span>
+              </summary>
+              <p className="faq-answer">{item.a}</p>
+            </details>
+          ))}
+        </div>
+      </Reveal>
     </section>
   );
 }
