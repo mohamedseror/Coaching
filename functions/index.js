@@ -552,7 +552,9 @@ ${contextInfo ? `[Client Current Context — reference only when relevant]\n${co
  */
 const MAX_PENDING_RESERVATIONS = 1;
 
-exports.policeReservations = onDocumentCreated('checkoutReservations/{reservationId}', async (event) => {
+exports.policeReservations = onDocumentCreated(
+  { region: 'us-central1', document: 'checkoutReservations/{reservationId}' },
+  async (event) => {
   const snap = event.data;
   if (!snap) return;
   const data = snap.data() || {};
