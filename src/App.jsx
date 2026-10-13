@@ -87,6 +87,7 @@ import enTranslations from './i18n/en.json';
 import arTranslations from './i18n/ar.json';
 import { PhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
+import AnimatedBackground from './components/AnimatedBackground.jsx';
 import { DailyTrackerComponent } from './components/DailyTrackerComponent.jsx';
 import { NotificationBell } from './components/NotificationBell.jsx';
 import { SaveButton } from './components/SaveButton.jsx';
@@ -1118,6 +1119,7 @@ function App() {
 
   return (
     <div className="app-shell" data-dir={dir}>
+      <AnimatedBackground theme={theme} />
       <Nav
         activeSection={activeSection}
         isAdmin={isAdmin}
