@@ -29,19 +29,32 @@ export default function AnimatedBackground({ theme }) {
     let h = 0;
     let raf = 0;
     let orbs = [];
+    let sparks = [];
 
     const seed = () => {
-      const count = Math.max(12, Math.min(42, Math.round((w * h) / 52000)));
+      const count = Math.max(14, Math.min(36, Math.round((w * h) / 42000)));
       orbs = Array.from({ length: count }, (_, i) => ({
         x: Math.random() * w,
         y: Math.random() * h,
-        r: 110 + Math.random() * 220,
+        r: 140 + Math.random() * 260,
         ci: i % 4,
-        vx: (Math.random() - 0.5) * 0.16,
-        vy: (Math.random() - 0.5) * 0.13,
-        a: 0.07 + Math.random() * 0.08,
+        vx: (Math.random() - 0.5) * 0.3,
+        vy: (Math.random() - 0.5) * 0.25,
+        a: 0.16 + Math.random() * 0.14,
         ph: Math.random() * Math.PI * 2,
-        sp: 0.0012 + Math.random() * 0.0018
+        sp: 0.002 + Math.random() * 0.003
+      }));
+      const sparkCount = Math.max(30, Math.min(90, Math.round((w * h) / 22000)));
+      sparks = Array.from({ length: sparkCount }, (_, i) => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: 1 + Math.random() * 1.8,
+        ci: i % 4,
+        vx: (Math.random() - 0.5) * 0.12,
+        vy: -(0.05 + Math.random() * 0.16),
+        a: 0.25 + Math.random() * 0.4,
+        ph: Math.random() * Math.PI * 2,
+        sp: 0.01 + Math.random() * 0.03
       }));
     };
 
@@ -67,13 +80,27 @@ export default function AnimatedBackground({ theme }) {
         else if (o.x > w + m) o.x = -m;
         if (o.y < -m) o.y = h + m;
         else if (o.y > h + m) o.y = -m;
-        const pulse = o.a * (0.72 + 0.28 * Math.sin(o.ph));
+        const pulse = o.a * (0.7 + 0.3 * Math.sin(o.ph));
         const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r);
         g.addColorStop(0, `rgba(${palette[o.ci]},${pulse.toFixed(3)})`);
         g.addColorStop(1, `rgba(${palette[o.ci]},0)`);
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(o.x, o.y, o.r, 0, 6.2832);
+        ctx.fill();
+      }
+      for (const s of sparks) {
+        s.ph += s.sp;
+        s.x += s.vx;
+        s.y += s.vy;
+        if (s.x < -4) s.x = w + 4;
+        else if (s.x > w + 4) s.x = -4;
+        if (s.y < -4) s.y = h + 4;
+        else if (s.y > h + 4) s.y = -4;
+        const tw = s.a * (0.35 + 0.65 * Math.abs(Math.sin(s.ph)));
+        ctx.fillStyle = `rgba(${palette[s.ci]},${tw.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, 6.2832);
         ctx.fill();
       }
       raf = requestAnimationFrame(frame);
