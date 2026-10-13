@@ -3,6 +3,7 @@
  */
 
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
@@ -535,6 +536,44 @@ ${contextInfo ? `[Client Current Context — reference only when relevant]\n${co
   } catch (error) {
     console.error('Error invoking Gemini:', error);
     throw new HttpsError('internal', error.message || 'Error processing AI request.');
+  }
+});
+
+/**
+ * Reservation spam policer (abuse guard).
+ * The app blocks repeat submissions client-side (one pending review at a
+ * time), but rules intentionally allow any signed-in user to create pending
+ * reservations. This backend policer enforces the same limit server-side:
+ * beyond MAX_PENDING_RESERVATIONS pendings per user, the newest extras are
+ * deleted along with their auto-created admin notifications (payment_<id>).
+ * Legit flows are untouched: rejected/confirmed docs don't count, and the
+ * oldest pending (the real request) is always kept. Single-field query only,
+ * so no composite index is required.
+ */
+const MAX_PENDING_RESERVATIONS = 1;
+
+exports.policeReservations = onDocumentCreated('checkoutReservations/{reservationId}', async (event) => {
+  const snap = event.data;
+  if (!snap) return;
+  const data = snap.data() || {};
+  if (data.status !== 'pending' || !data.userId) return;
+  try {
+    const userDocs = await db.collection('checkoutReservations').where('userId', '==', data.userId).get();
+    const pendings = userDocs.docs
+      .filter((d) => (d.data() || {}).status === 'pending')
+      .map((d) => ({ ref: d.ref, at: d.createTime.toMillis() }))
+      .sort((a, b) => a.at - b.at);
+    if (pendings.length <= MAX_PENDING_RESERVATIONS) return;
+    const extras = pendings.slice(MAX_PENDING_RESERVATIONS);
+    const batch = db.batch();
+    extras.forEach(({ ref }) => {
+      batch.delete(ref);
+      batch.delete(db.collection('notifications').doc(`payment_${ref.id}`));
+    });
+    await batch.commit();
+    console.warn(`policeReservations: removed ${extras.length} excess pending reservation(s) for user ${data.userId}.`);
+  } catch (err) {
+    console.error('policeReservations failed:', err);
   }
 });
 

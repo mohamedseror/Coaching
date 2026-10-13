@@ -27,29 +27,33 @@ service cloud.firestore {
       // subscriptionStatus, packageId, accountApproved, or any purchase
       // history/financial fields themselves (those are written only by the
       // admin confirm flow).
+      // NOTE: .get(field, null) comparisons are used instead of direct access
+      // because dot-access on a missing field errors (deny). This keeps the
+      // rule working on older docs that predate the purchase fields, while any
+      // actual drift between old and new values still denies.
       allow update: if isAdmin() || (signedIn() && request.auth.uid == userId
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.subscriptionStatus == resource.data.subscriptionStatus
-        && request.resource.data.packageId == resource.data.packageId
-        && request.resource.data.accountApproved == resource.data.accountApproved
-        && request.resource.data.purchasedAt == resource.data.purchasedAt
-        && request.resource.data.purchasedPackageId == resource.data.purchasedPackageId
-        && request.resource.data.purchasedPackageName == resource.data.purchasedPackageName
-        && request.resource.data.purchasedPackageDurationMonths == resource.data.purchasedPackageDurationMonths
-        && request.resource.data.purchasedOriginalPrice == resource.data.purchasedOriginalPrice
-        && request.resource.data.paidAmount == resource.data.paidAmount
-        && request.resource.data.purchaseDiscount == resource.data.purchaseDiscount
-        && request.resource.data.appliedOffer == resource.data.appliedOffer
-        && request.resource.data.purchaseSnapshot == resource.data.purchaseSnapshot
-        && request.resource.data.purchaseHistory == resource.data.purchaseHistory);
+        && request.resource.data.get('role', null) == resource.data.get('role', null)
+        && request.resource.data.get('subscriptionStatus', null) == resource.data.get('subscriptionStatus', null)
+        && request.resource.data.get('packageId', null) == resource.data.get('packageId', null)
+        && request.resource.data.get('accountApproved', null) == resource.data.get('accountApproved', null)
+        && request.resource.data.get('purchasedAt', null) == resource.data.get('purchasedAt', null)
+        && request.resource.data.get('purchasedPackageId', null) == resource.data.get('purchasedPackageId', null)
+        && request.resource.data.get('purchasedPackageName', null) == resource.data.get('purchasedPackageName', null)
+        && request.resource.data.get('purchasedPackageDurationMonths', null) == resource.data.get('purchasedPackageDurationMonths', null)
+        && request.resource.data.get('purchasedOriginalPrice', null) == resource.data.get('purchasedOriginalPrice', null)
+        && request.resource.data.get('paidAmount', null) == resource.data.get('paidAmount', null)
+        && request.resource.data.get('purchaseDiscount', null) == resource.data.get('purchaseDiscount', null)
+        && request.resource.data.get('appliedOffer', null) == resource.data.get('appliedOffer', null)
+        && request.resource.data.get('purchaseSnapshot', null) == resource.data.get('purchaseSnapshot', null)
+        && request.resource.data.get('purchaseHistory', null) == resource.data.get('purchaseHistory', null));
       // Create path is privilege-locked: no one can plant admin role,
       // active subscription, or approval on a brand-new account.
       // (Admin accounts are bootstrapped from the allowlisted email
       // on every login, so they never depend on this path.)
       allow create: if signedIn() && request.auth.uid == userId
-        && (!('role' in request.resource.data) || request.resource.data.role == 'client')
-        && (!('subscriptionStatus' in request.resource.data) || request.resource.data.subscriptionStatus == 'pending')
-        && (!('accountApproved' in request.resource.data) || request.resource.data.accountApproved == false);
+        && request.resource.data.get('role', 'client') == 'client'
+        && request.resource.data.get('subscriptionStatus', 'pending') == 'pending'
+        && request.resource.data.get('accountApproved', false) == false;
       allow delete: if isAdmin();
     }
 
