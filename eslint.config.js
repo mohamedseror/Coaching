@@ -5,7 +5,19 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
-    ignores: ['dist/**', 'functions/**', 'node_modules/**']
+    ignores: ['dist/**', 'node_modules/**', '.agents/**', '.opencode/**', '.wrangler/**']
+  },
+  {
+    // Backend runs on Node (CommonJS): lint it with Node globals instead of
+    // skipping it entirely.
+    files: ['functions/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'commonjs',
+      globals: {
+        ...globals.node
+      }
+    }
   },
   js.configs.recommended,
   {

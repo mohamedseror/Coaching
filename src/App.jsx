@@ -27,6 +27,7 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  Mail,
   Moon,
   Pencil,
   Play,
@@ -45,7 +46,11 @@ import {
   UserCheck,
   Utensils,
   Video,
-  X
+  X,
+  Minus,
+  Smartphone,
+  TrendingDown,
+  TrendingUp
 } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
@@ -82,6 +87,7 @@ import enTranslations from './i18n/en.json';
 import arTranslations from './i18n/ar.json';
 import { PhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
+import AnimatedBackground from './components/AnimatedBackground.jsx';
 import { DailyTrackerComponent } from './components/DailyTrackerComponent.jsx';
 import { NotificationBell } from './components/NotificationBell.jsx';
 import { SaveButton } from './components/SaveButton.jsx';
@@ -1113,6 +1119,7 @@ function App() {
 
   return (
     <div className="app-shell" data-dir={dir}>
+      <AnimatedBackground theme={theme} />
       <Nav
         activeSection={activeSection}
         isAdmin={isAdmin}
@@ -2102,14 +2109,19 @@ function Faq({ t }) {
         <p className="eyebrow">{t('faq.eyebrow')}</p>
         <h2 id="faq-heading">{t('faq.title')}</h2>
       </Reveal>
-      <div className="faq-list">
-        {items.map((item) => (
-          <details className="faq-item" key={item.q}>
-            <summary>{item.q}</summary>
-            <p className="faq-answer">{item.a}</p>
-          </details>
-        ))}
-      </div>
+      <Reveal className="faq-panel">
+        <div className="faq-list">
+          {items.map((item, index) => (
+            <details className="faq-item" key={item.q} open={index === 0}>
+              <summary>
+                <span className="faq-index">{String(index + 1).padStart(2, '0')}</span>
+                <span className="faq-question">{item.q}</span>
+              </summary>
+              <p className="faq-answer">{item.a}</p>
+            </details>
+          ))}
+        </div>
+      </Reveal>
     </section>
   );
 }
@@ -2515,14 +2527,27 @@ function PackageEditor({ form, language, onPatch, onSave, onSelectPackage, overr
             <input value={form.friendsGiftText} onChange={(event) => onPatch({ friendsGiftText: event.target.value })} placeholder={t('admin.friendsGiftPlaceholder', 'e.g. T-shirt gift')} />
           </label>
           <label>
-            {t('admin.tshirtImageLabel', 'T-shirt image')}
-            <input type="file" accept="image/*" onChange={(event) => onPatch({ friendsTshirtImageFile: event.target.files?.[0] || null })} />
+            {t('admin.tshirtImageLabel', 'T-shirt image')} ({t('admin.optionalLabel', 'optional')})
+            <input
+              key={form.friendsTshirtImageUrl || 'empty'}
+              type="file"
+              accept="image/*"
+              onChange={(event) => onPatch({ friendsTshirtImageFile: event.target.files?.[0] || null })}
+            />
           </label>
         </div>
         {form.friendsTshirtImageUrl && (
           <div className="offer-image-preview">
             <img src={form.friendsTshirtImageUrl} alt={t('admin.tshirtImageLabel', 'T-shirt image')} loading="lazy" decoding="async" />
             <span>{t('admin.currentTshirtImage', 'Current T-shirt image')}</span>
+            <button
+              className="icon-button danger"
+              type="button"
+              onClick={() => onPatch({ friendsTshirtImageUrl: '', friendsTshirtImageFile: null })}
+              title={t('admin.removeTshirtImage', 'Remove image')}
+            >
+              <Trash2 size={16} />
+            </button>
           </div>
         )}
       </details>
@@ -2760,7 +2785,7 @@ function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPa
     return () => {
       active = false;
     };
-  }, [db, user?.uid, phone]);
+  }, [user?.uid, phone]);
 
   async function submitReservation(event) {
     event.preventDefault();
@@ -2779,6 +2804,25 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
     setSubmitting(true);
     try {
       if (!db) throw new Error(t('checkout.notConfigured'));
+
+      // Idempotency guard (rate limiting): one pending review at a time, checked
+      // BEFORE the receipt upload so spam attempts cost nothing. Renewals pass
+      // naturally because expired users have no pending reservation.
+      if (user?.uid) {
+        try {
+          const existing = await getDocs(query(collection(db, 'checkoutReservations'), where('userId', '==', user.uid)));
+          let hasPending = false;
+          existing.forEach((item) => {
+            if ((item.data() || {}).status === 'pending') hasPending = true;
+          });
+          if (hasPending) {
+            setSubmitError(t('checkout.alreadyPending'));
+            return;
+          }
+        } catch {
+          // Non-fatal: if the check itself fails, let the submission proceed.
+        }
+      }
 
       const receiptPath = await uploadToCloudinary(receipt, 'image', 'receipts');
       const fullContact = `+${phone}`;
@@ -2950,7 +2994,12 @@ const authErrorMap = {
   'auth/too-many-requests': 'tooManyRequests',
   'auth/unauthorized-domain': 'unauthorizedDomain',
   'auth/popup-closed-by-user': 'popupClosed',
-  'auth/network-request-failed': 'network'
+  'auth/network-request-failed': 'network',
+  'auth/invalid-phone-number': 'invalidPhone',
+  'auth/invalid-verification-code': 'invalidCode',
+  'auth/code-expired': 'codeExpired',
+  'auth/operation-not-allowed': 'providerDisabled',
+  'auth/quota-exceeded': 'smsQuota'
 };
 
 function friendlyAuthError(error, t) {
@@ -2958,12 +3007,45 @@ function friendlyAuthError(error, t) {
   return t(`auth.errors.${key}`);
 }
 
+function GoogleMark({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+        fill="#4285F4"
+      />
+      <path
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.16v2.84C3.99 20.53 7.7 23 12 23z"
+        fill="#34A853"
+      />
+      <path
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.16C1.43 8.55 1 10.22 1 12s.43 3.45 1.16 4.93l3.68-2.84z"
+        fill="#FBBC05"
+      />
+      <path
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.16 7.07l3.68 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+        fill="#EA4335"
+      />
+    </svg>
+  );
+}
+
 function AuthSection({ onDashboard, setOpen, t }) {
   const auth = useAuth();
   const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
   const [error, setError] = useState('');
   const [resetStatus, setResetStatus] = useState('');
+  const [phone, setPhone] = useState('');
+  const [phoneName, setPhoneName] = useState('');
+  const [phoneStep, setPhoneStep] = useState('number');
+  const [code, setCode] = useState('');
+  const [confirmation, setConfirmation] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [codeAttempts, setCodeAttempts] = useState(0);
+  const verifierRef = useRef(null);
 
   useEffect(() => {
     if (auth.user) {
@@ -2972,13 +3054,34 @@ function AuthSection({ onDashboard, setOpen, t }) {
     }
   }, [auth.user, onDashboard, setOpen]);
 
+  useEffect(() => () => {
+    try {
+      verifierRef.current?.clear();
+    } catch {
+      /* already cleared */
+    }
+    verifierRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const id = setTimeout(() => setCooldown((left) => left - 1), 1000);
+    return () => clearTimeout(id);
+  }, [cooldown]);
+
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
     try {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
       if (mode === 'login') await auth.login(form.email, form.password);
-      else await auth.signup(form.name, form.email, form.password);
+      else {
+        if (form.password !== form.confirm) {
+          setError(t('auth.passwordMismatch'));
+          return;
+        }
+        await auth.signup(form.name, form.email, form.password);
+      }
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
     }
@@ -3008,29 +3111,189 @@ function AuthSection({ onDashboard, setOpen, t }) {
     }
   }
 
+  async function handleSendCode() {
+    if (sending || cooldown > 0) return;
+    setError('');
+    setResetStatus('');
+    setSending(true);
+    try {
+      if (!auth.configured) throw new Error(t('auth.configMissing'));
+      if (!phone || phone.replace(/\D/g, '').length < 8) throw { code: 'auth/invalid-phone-number' };
+      // Reuse a single verifier: rendering a new widget on every retry throws
+      // "reCAPTCHA has already been rendered in this element".
+      if (!verifierRef.current) {
+        verifierRef.current = auth.createPhoneVerifier('auth-recaptcha');
+      }
+      const conf = await auth.sendPhoneCode(phone, verifierRef.current);
+      setConfirmation(conf);
+      setPhoneStep('code');
+      setCodeAttempts(0);
+      setCooldown(60);
+      setResetStatus(t('auth.codeSent'));
+    } catch (err) {
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleVerifyCode() {
+    if (verifying) return;
+    setError('');
+    setVerifying(true);
+    try {
+      if (!confirmation) throw { code: 'auth/code-expired' };
+      await auth.confirmPhoneCode(confirmation, code.trim(), phoneName);
+    } catch (err) {
+      const nextAttempts = codeAttempts + 1;
+      setCodeAttempts(nextAttempts);
+      if (nextAttempts >= 5) {
+        // Too many wrong codes: force a fresh code instead of hammering.
+        try {
+          verifierRef.current?.clear();
+        } catch {
+          /* already cleared */
+        }
+        verifierRef.current = null;
+        setConfirmation(null);
+        setCode('');
+        setCodeAttempts(0);
+        setPhoneStep('number');
+        setCooldown(60);
+      }
+      setError(err.code ? friendlyAuthError(err, t) : err.message);
+    } finally {
+      setVerifying(false);
+    }
+  }
+
   return (
-    <div className="auth-panel modal-content">
-      <div>
-        <p className="eyebrow">{t('nav.signin')}</p>
-        <h2 id="auth-title">{t('auth.title')}</h2>
-        <p>{t('auth.subtitle')}</p>
-        {!hasFirebaseConfig && <p className="config-note">{t('auth.configMissing')}</p>}
+    <div className="auth-split">
+      <div className="auth-brand">
+        <div className="auth-brand-mark">
+          <EmMark />
+        </div>
+        <p className="auth-brand-name">Elevate with Malek</p>
+        <p className="auth-brand-tagline">{t('auth.brand.tagline')}</p>
+        <ul className="auth-brand-points">
+          <li>
+            <Check size={16} />
+            <span>{t('auth.brand.p1')}</span>
+          </li>
+          <li>
+            <Check size={16} />
+            <span>{t('auth.brand.p2')}</span>
+          </li>
+          <li>
+            <Check size={16} />
+            <span>{t('auth.brand.p3')}</span>
+          </li>
+        </ul>
       </div>
+      <div className="auth-panel modal-content">
+        <div>
+          <p className="eyebrow">{t('nav.signin')}</p>
+          <h2 id="auth-title">{t('auth.title')}</h2>
+          <p>{t('auth.subtitle')}</p>
+          {!hasFirebaseConfig && <p className="config-note">{t('auth.configMissing')}</p>}
+        </div>
+      {mode === 'phone' ? (
+        <div className="auth-form">
+          {phoneStep === 'number' ? (
+            <>
+              <label className="auth-field">
+                <span className="auth-field-label">{t('auth.name')}</span>
+                <span className="auth-field-wrap">
+                  <UserRound size={18} />
+                  <input value={phoneName} onChange={(event) => setPhoneName(event.target.value)} required autoComplete="name" />
+                </span>
+              </label>
+              <label className="auth-field">
+                <span className="auth-field-label">{t('auth.phoneNumber')}</span>
+                <PhoneInput
+                  defaultCountry="eg"
+                  value={phone}
+                  onChange={setPhone}
+                  enableSearch
+                  inputProps={{ required: true, name: 'phone' }}
+                />
+              </label>
+              <div id="auth-recaptcha" />
+              <button className="primary-action" type="button" onClick={handleSendCode} disabled={sending || cooldown > 0}>
+                <MessageCircle size={18} />
+                {sending
+                  ? t('auth.sendingCode', 'Sending…')
+                  : cooldown > 0
+                    ? t('auth.resendIn', 'Resend code in {s}s').replace('{s}', String(cooldown))
+                    : confirmation
+                      ? t('auth.resendCode', 'Resend code')
+                      : t('auth.sendCode')}
+              </button>
+            </>
+          ) : (
+            <>
+              <label className="auth-field">
+                <span className="auth-field-label">{t('auth.codeLabel')}</span>
+                <span className="auth-field-wrap">
+                  <MessageCircle size={18} />
+                  <input
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                    required
+                  />
+                </span>
+              </label>
+              <button className="primary-action" type="button" onClick={handleVerifyCode} disabled={verifying}>
+                <Check size={18} />
+                {t('auth.verifyCode')}
+              </button>
+              <button className="switch-button" type="button" onClick={() => { setPhoneStep('number'); setError(''); }}>
+                {t('auth.wrongNumber')}
+              </button>
+            </>
+          )}
+          {resetStatus && <p className="form-status">{resetStatus}</p>}
+          <button className="switch-button" type="button" onClick={() => { setMode('login'); setError(''); }}>
+            {t('auth.backToEmail')}
+          </button>
+          {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
+        </div>
+      ) : (
       <form onSubmit={handleSubmit} className="auth-form">
         {mode === 'signup' && (
-          <label>
-            {t('auth.name')}
-            <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+          <label className="auth-field">
+            <span className="auth-field-label">{t('auth.name')}</span>
+            <span className="auth-field-wrap">
+              <UserRound size={18} />
+              <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required autoComplete="name" />
+            </span>
           </label>
         )}
-        <label>
-          {t('auth.email')}
-          <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
+        <label className="auth-field">
+          <span className="auth-field-label">{t('auth.email')}</span>
+          <span className="auth-field-wrap">
+            <Mail size={18} />
+            <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required autoComplete="email" />
+          </span>
         </label>
-        <label>
-          {t('auth.password')}
-          <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} />
+        <label className="auth-field">
+          <span className="auth-field-label">{t('auth.password')}</span>
+          <span className="auth-field-wrap">
+            <Lock size={18} />
+            <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
+          </span>
         </label>
+        {mode === 'signup' && (
+          <label className="auth-field">
+            <span className="auth-field-label">{t('auth.confirmPassword')}</span>
+            <span className="auth-field-wrap">
+              <Lock size={18} />
+              <input type="password" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} required minLength={6} autoComplete="new-password" />
+            </span>
+          </label>
+        )}
         {mode === 'login' && (
           <button className="forgot-password-link" type="button" onClick={handleForgotPassword}>
             {t('auth.forgotPassword')}
@@ -3041,15 +3304,23 @@ function AuthSection({ onDashboard, setOpen, t }) {
           <LogIn size={18} />
           {mode === 'login' ? t('auth.login') : t('auth.signup')}
         </button>
-        <button className="google-button" type="button" onClick={handleGoogle}>
-          <Globe2 size={18} />
-          {t('auth.google')}
-        </button>
-        <button className="switch-button" type="button" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
+        <div className="social-row">
+          <button className="google-button" type="button" onClick={handleGoogle}>
+            <GoogleMark />
+            {t('auth.google')}
+          </button>
+          <button className="phone-button" type="button" onClick={() => { setMode('phone'); setPhoneStep('number'); setError(''); setResetStatus(''); }}>
+            <Smartphone size={18} />
+            {t('auth.usePhone')}
+          </button>
+        </div>
+        <button className="switch-button" type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setForm((current) => ({ ...current, confirm: '' })); }}>
           {mode === 'login' ? t('auth.switchToSignup') : t('auth.switchToLogin')}
         </button>
         {(error || auth.authError) && <p className="form-error">{error || auth.authError}</p>}
       </form>
+      )}
+      </div>
     </div>
   );
 }
@@ -4714,6 +4985,35 @@ function FaceCoverTool({ onApply, t }) {
   );
 }
 
+function TrendBadge({ current, previous, t }) {
+  const label = t('admin.overview.vsPrior30d', 'vs prior 30 days');
+  if (!previous) {
+    if (!current) return null;
+    return (
+      <span className="trend-badge trend-up" title={label}>
+        <TrendingUp size={14} />+{current} {t('admin.overview.trendNew', 'new')}
+      </span>
+    );
+  }
+  const pct = Math.round(((current - previous) / previous) * 100);
+  if (pct === 0) {
+    return (
+      <span className="trend-badge trend-flat" title={label}>
+        <Minus size={14} />
+        0%
+      </span>
+    );
+  }
+  const up = pct > 0;
+  return (
+    <span className={`trend-badge ${up ? 'trend-up' : 'trend-down'}`} title={label}>
+      {up ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+      {up ? '+' : ''}
+      {pct}%
+    </span>
+  );
+}
+
 function ResultSlotEditor({ form, index, live, onChange, onClear, onSave, t, uploading }) {
   const beforeUrl = useStorageUrl(live?.beforePath || live?.beforeUrl);
   const afterUrl = useStorageUrl(live?.afterPath || live?.afterUrl);
@@ -5229,6 +5529,23 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileFailed, setProfileFailed] = useState(false);
   const [aiLimitSaving, setAiLimitSaving] = useState(false);
+  const [globalDailyLimit, setGlobalDailyLimit] = useState(null);
+
+  useEffect(() => {
+    if (!db || !isAdmin || adminTab !== 'settings') return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, 'systemSettings', 'aiConfig'));
+        if (!cancelled) setGlobalDailyLimit(snap.exists() ? Number(snap.data()?.globalDailyLimit) || 10 : 10);
+      } catch {
+        if (!cancelled) setGlobalDailyLimit(10);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, adminTab]);
   const [aiLimitFailed, setAiLimitFailed] = useState(false);
   const [status, setStatus] = useState('');
   const [uploadingTasks, setUploadingTasks] = useState({});
@@ -5326,7 +5643,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
     }
     async function loadProposedPlans() {
       if (!db || !isAdmin) return;
-      const snapshot = await getDocs(collection(db, 'proposedPlans'));
+      const snapshot = await getDocs(query(collection(db, 'proposedPlans'), orderBy('createdAt', 'desc'), limit(100)));
       if (!cancelled) {
         const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
         rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
@@ -5361,7 +5678,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
     let cancelled = false;
     async function loadVideos() {
       if (!db || !isAdmin) return;
-      const snapshot = await getDocs(collection(db, 'videos'));
+      const snapshot = await getDocs(query(collection(db, 'videos'), orderBy('createdAt', 'desc'), limit(100)));
       if (!cancelled) {
         const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
         rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
@@ -5371,7 +5688,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
     async function loadFoods() {
       if (!db || !isAdmin) return;
       try {
-        const snapshot = await getDocs(collection(db, 'foods'));
+        const snapshot = await getDocs(query(collection(db, 'foods'), orderBy('name'), limit(500)));
         if (!cancelled) {
           const rows = snapshot.docs.map((item) => ({ id: item.id, ...normalizeFoodDoc({ id: item.id, ...item.data() }) }));
           rows.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
@@ -6339,12 +6656,29 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
   const [clientSearchTerm, setClientSearchTerm] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState('all');
   const [clientPackageFilter, setClientPackageFilter] = useState('all');
+  const [reservationSearchTerm, setReservationSearchTerm] = useState('');
 
   const pendingReservations = reservations.filter((r) => r.status === 'pending');
   const pendingProposedPlans = adminProposedPlans.filter((p) => p.status === 'pending');
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  const sixtyDaysAgo = new Date();
+  sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
   const newClients = clients.filter((c) => c.createdAt?.seconds && new Date(c.createdAt.seconds * 1000) > thirtyDaysAgo);
+  const prevNewClients = clients.filter((c) => {
+    if (!c.createdAt?.seconds) return false;
+    const joined = new Date(c.createdAt.seconds * 1000);
+    return joined <= thirtyDaysAgo && joined > sixtyDaysAgo;
+  });
+  const weekReservations = reservations.filter((r) => r.createdAt?.seconds && new Date(r.createdAt.seconds * 1000) > sevenDaysAgo);
+  const filteredReservations = reservations.filter((reservation) => {
+    const term = reservationSearchTerm.toLowerCase().trim();
+    if (!term) return true;
+    const haystack = `${reservation.name || ''} ${reservation.contact || ''} ${reservation.packageId || ''} ${reservation.status || ''}`.toLowerCase();
+    return haystack.includes(term);
+  });
   const activeClients = clients.filter((c) => c.subscriptionStatus === 'active');
   const expiredClients = clients.filter((c) => c.subscriptionStatus === 'paused' || c.subscriptionStatus === 'expired');
 
@@ -6513,6 +6847,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
                 <span className="summary-label">{t('admin.overview.totalClients', 'Total Clients')}</span>
                 <strong>{clients.length}</strong>
                 <span className="summary-sub">{newClients.length} {t('admin.overview.newClients', 'New in last 30d')}</span>
+                <TrendBadge current={newClients.length} previous={prevNewClients.length} t={t} />
               </div>
             </div>
 
@@ -6521,7 +6856,10 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
               <div className="summary-card-content">
                 <span className="summary-label">{t('admin.overview.pendingApprovals', 'Pending Approvals')}</span>
                 <strong>{pendingReservations.length}</strong>
-                <span className="summary-sub">{t('admin.overview.recentPurchases', 'Awaiting payment verification')}</span>
+                <span className="summary-sub">
+                  {t('admin.overview.recentPurchases', 'Awaiting payment verification')}
+                  {weekReservations.length > 0 ? ` · ${weekReservations.length} ${t('admin.overview.submitted7d', 'submitted in the last 7 days')}` : ''}
+                </span>
               </div>
             </div>
 
@@ -7659,11 +7997,26 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
             {reservations.length === 0 ? (
               <p className="nutrition-copy">{t('admin.noReservations')}</p>
             ) : (
-              <div className="client-list">
-                {reservations.map((reservation) => (
-                  <ReservationRow key={reservation.id} language={language} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
-                ))}
-              </div>
+              <>
+                <div className="client-search-filter-bar">
+                  <input
+                    type="text"
+                    value={reservationSearchTerm}
+                    onChange={(e) => setReservationSearchTerm(e.target.value)}
+                    placeholder={t('admin.reservationSearch.searchPlaceholder', 'Search receipts by name, phone, or package...')}
+                    className="client-search-input"
+                  />
+                </div>
+                {filteredReservations.length === 0 ? (
+                  <p className="nutrition-copy">{t('admin.reservationSearch.noMatches', 'No receipts match this search.')}</p>
+                ) : (
+                  <div className="client-list">
+                    {filteredReservations.map((reservation) => (
+                      <ReservationRow key={reservation.id} language={language} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </section>
         </div>
@@ -7951,6 +8304,7 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
                   const fd = new FormData(e.target);
                   const limitVal = Number(fd.get('globalDailyLimit')) || 10;
                   await setDoc(doc(db, 'systemSettings', 'aiConfig'), { globalDailyLimit: limitVal, updatedAt: serverTimestamp() }, { merge: true });
+                  setGlobalDailyLimit(limitVal);
                   setStatus(t('admin.saved'));
                 } catch (err) {
                   setAiLimitFailed(true);
@@ -7962,7 +8316,14 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
             >
               <label>
                 {t('admin.aiAdmin.setDailyLimit', 'Default Daily Question Limit')}
-                <input name="globalDailyLimit" type="number" defaultValue={10} min={1} max={100} />
+                <input
+                  name="globalDailyLimit"
+                  type="number"
+                  key={String(globalDailyLimit ?? 'loading')}
+                  defaultValue={globalDailyLimit ?? 10}
+                  min={1}
+                  max={100}
+                />
               </label>
               <SaveButton
                 saving={aiLimitSaving}

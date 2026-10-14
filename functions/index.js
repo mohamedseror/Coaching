@@ -3,6 +3,7 @@
  */
 
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
@@ -259,7 +260,7 @@ async function generateWithFallback(apiKey, buildBody, logLabel) {
  * once into a "Previous chats" conversation (bounded batch) so they stay visible,
  * while the current prompt always starts a clean new conversation.
  */
-async function ensureChatForNewMessage(userId, prompt, todayStr) {
+async function ensureChatForNewMessage(userId, prompt) {
   const title = prompt.length > 40 ? `${prompt.slice(0, 40)}…` : prompt;
   try {
     const userRef = db.collection('users').doc(userId);
@@ -331,7 +332,21 @@ exports.askAiCoach = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY] }
     const docSnap = await transaction.get(aiUsageRef);
     let data = docSnap.exists ? docSnap.data() : null;
 
-    let dailyLimit = data?.dailyLimit ?? DEFAULT_DAILY_LIMIT;
+    // Per-client override first, then the admin-configured global default
+    // (systemSettings/aiConfig), then the hardcoded fallback.
+    let dailyLimit = data?.dailyLimit;
+    if (dailyLimit == null) {
+      try {
+        const globalSnap = await transaction.get(db.collection('systemSettings').doc('aiConfig'));
+        const globalVal = Number(globalSnap.exists ? globalSnap.data()?.globalDailyLimit : NaN);
+        if (Number.isFinite(globalVal) && globalVal > 0) {
+          dailyLimit = Math.min(100, Math.max(1, Math.round(globalVal)));
+        }
+      } catch {
+        // Fall through to the hardcoded default.
+      }
+    }
+    dailyLimit = dailyLimit ?? DEFAULT_DAILY_LIMIT;
     let questionsUsed = data?.questionsUsed ?? 0;
     let date = data?.date ?? todayStr;
     let lastRequestTime = data?.lastRequestTime ?? 0;
@@ -395,7 +410,7 @@ exports.askAiCoach = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY] }
     }
   }
   if (!chatId) {
-    chatId = await ensureChatForNewMessage(userId, prompt, todayStr);
+    chatId = await ensureChatForNewMessage(userId, prompt);
   }
 
   // Fetch client's daily log and nutrition targets context
@@ -521,6 +536,46 @@ ${contextInfo ? `[Client Current Context — reference only when relevant]\n${co
   } catch (error) {
     console.error('Error invoking Gemini:', error);
     throw new HttpsError('internal', error.message || 'Error processing AI request.');
+  }
+});
+
+/**
+ * Reservation spam policer (abuse guard).
+ * The app blocks repeat submissions client-side (one pending review at a
+ * time), but rules intentionally allow any signed-in user to create pending
+ * reservations. This backend policer enforces the same limit server-side:
+ * beyond MAX_PENDING_RESERVATIONS pendings per user, the newest extras are
+ * deleted along with their auto-created admin notifications (payment_<id>).
+ * Legit flows are untouched: rejected/confirmed docs don't count, and the
+ * oldest pending (the real request) is always kept. Single-field query only,
+ * so no composite index is required.
+ */
+const MAX_PENDING_RESERVATIONS = 1;
+
+exports.policeReservations = onDocumentCreated(
+  { region: 'us-central1', document: 'checkoutReservations/{reservationId}' },
+  async (event) => {
+  const snap = event.data;
+  if (!snap) return;
+  const data = snap.data() || {};
+  if (data.status !== 'pending' || !data.userId) return;
+  try {
+    const userDocs = await db.collection('checkoutReservations').where('userId', '==', data.userId).get();
+    const pendings = userDocs.docs
+      .filter((d) => (d.data() || {}).status === 'pending')
+      .map((d) => ({ ref: d.ref, at: d.createTime.toMillis() }))
+      .sort((a, b) => a.at - b.at);
+    if (pendings.length <= MAX_PENDING_RESERVATIONS) return;
+    const extras = pendings.slice(MAX_PENDING_RESERVATIONS);
+    const batch = db.batch();
+    extras.forEach(({ ref }) => {
+      batch.delete(ref);
+      batch.delete(db.collection('notifications').doc(`payment_${ref.id}`));
+    });
+    await batch.commit();
+    console.warn(`policeReservations: removed ${extras.length} excess pending reservation(s) for user ${data.userId}.`);
+  } catch (err) {
+    console.error('policeReservations failed:', err);
   }
 });
 
@@ -802,7 +857,7 @@ exports.parseMealPlan = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY
       contents: [{ role: 'user', parts: [{ text }] }]
     }), 'parseMealPlan');
     rawText = String(resData?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-  } catch (err) {
+  } catch {
     throw new HttpsError('internal', 'AI is busy right now (high demand). Please try again in a moment.');
   }
 
@@ -810,7 +865,7 @@ exports.parseMealPlan = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY
     let parsed = null;
     try {
       parsed = JSON.parse(rawText);
-    } catch (parseErr) {
+    } catch {
       console.error('Gemini parse returned non-JSON:', rawText.slice(0, 500));
       throw new HttpsError('internal', 'AI returned an unreadable plan. Try shorter, clearer text.');
     }

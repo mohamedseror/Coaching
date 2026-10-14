@@ -207,6 +207,7 @@
     "phoneHint": "Enter exactly 11 digits, without the country code.",
     "phoneInvalid": "Please enter a valid 11-digit phone number.",
     "receiptRequired": "Please upload your payment receipt before submitting.",
+    "alreadyPending": "You already have a request under review. Please wait for the coach's response before submitting a new one.",
     "method": "Payment method",
     "sendTo": "Send payment to:",
     "receipt": "Upload your payment receipt",
@@ -230,6 +231,8 @@
     "name": "Full name",
     "email": "Email",
     "password": "Password",
+    "confirmPassword": "Confirm password",
+    "passwordMismatch": "The two passwords don't match. Try again.",
     "forgotPassword": "Forgot password?",
     "emailNeededForReset": "Enter your email above first, then tap 'Forgot password?'",
     "resetSent": "Password reset email sent. Check your inbox (and spam folder).",
@@ -241,6 +244,23 @@
     "switchToSignup": "Need an account?",
     "switchToLogin": "Already have an account?",
     "configMissing": "Firebase config is missing. Add .env.local to enable live auth.",
+    "usePhone": "Continue with phone",
+    "backToEmail": "Back to email login",
+    "phoneNumber": "Phone number",
+    "sendCode": "Send code",
+    "resendCode": "Resend code",
+    "resendIn": "Resend code in {s}s",
+    "sendingCode": "Sending…",
+    "codeSent": "Code sent by SMS. Enter it below.",
+    "codeLabel": "Verification code",
+    "verifyCode": "Verify",
+    "wrongNumber": "Wrong number? Go back",
+    "brand": {
+      "tagline": "Your coaching hub — training, nutrition, and check-ins in one place.",
+      "p1": "Personalized training programs",
+      "p2": "Custom nutrition plans",
+      "p3": "Weekly check-ins and daily tracking"
+    },
     "errors": {
       "invalidCredential": "That email or password isn't right. Try again.",
       "invalidEmail": "That email address doesn't look right.",
@@ -250,6 +270,11 @@
       "unauthorizedDomain": "This site isn't approved for Google sign-in yet. Please try email and password, or contact Malek.",
       "popupClosed": "The sign-in window was closed before finishing. Please try again.",
       "network": "Connection issue — please check your internet and try again.",
+      "invalidPhone": "That phone number doesn't look right. Include your country code.",
+      "invalidCode": "That code isn't right. Check the SMS and try again.",
+      "codeExpired": "That code expired. Please request a new one.",
+      "providerDisabled": "This login method isn't enabled yet. Please use email and password, or contact Malek.",
+      "smsQuota": "Daily SMS limit reached. Please try again tomorrow, or log in with email.",
       "generic": "Something went wrong. Please try again."
     }
   },
@@ -643,7 +668,14 @@
       "recentActivity": "Recent Activity",
       "recentPurchases": "Recent Subscriptions & Payments",
       "recentPlanRequests": "Recent Nutrition Plan Requests",
-      "recentUploads": "Recent Photos & Submissions"
+      "recentUploads": "Recent Photos & Submissions",
+      "vsPrior30d": "vs prior 30 days",
+      "trendNew": "new",
+      "submitted7d": "submitted in the last 7 days"
+    },
+    "reservationSearch": {
+      "searchPlaceholder": "Search receipts by name, phone, or package...",
+      "noMatches": "No receipts match this search."
     },
     "websiteMgmt": {
       "title": "Website Content Management",
@@ -931,6 +963,8 @@
     "friendsGiftPlaceholder": "e.g. T-shirt gift",
     "tshirtImageLabel": "T-shirt image",
     "currentTshirtImage": "Current T-shirt image",
+    "removeTshirtImage": "Remove image",
+    "optionalLabel": "optional",
     "package": "Package",
     "category": "Category",
     "categoryPlaceholder": "e.g. Strength, Mobility, Nutrition",
