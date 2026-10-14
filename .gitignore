@@ -11,3 +11,13 @@ dist/
 
 # local outputs of the brag skill (run artifacts, not source)
 brag-output*/
+
+# local AI-agent tooling (skills, locks): stays on this machine, never pushed
+.agents/
+.opencode/
+skills-lock.json
+
+# outputs of helper tools (video/poster builders, temp scripts, asset dumps)
+brag-assets/
+filmcraft-build/
+tmp-*.mjs
