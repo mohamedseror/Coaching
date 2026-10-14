@@ -1,29 +1,34 @@
 import { useEffect, useRef } from 'react';
 
-// Brand palettes as "r,g,b" triplets (alpha is animated per orb).
+// Brand palettes as "r,g,b" triplets (alpha is animated per shape).
 const PALETTES = {
   dark: ['45,150,135', '201,162,39', '90,110,200', '150,80,140'],
   light: ['18,90,84', '168,146,84', '100,140,200', '150,110,150']
 };
 
 /**
- * Ambient animated background: slow-drifting soft orbs in brand colors,
- * rendered on a fixed canvas behind everything (pointer-events: none).
- * - Zero dependencies, DPR capped, orb count scales with viewport.
- * - Honors prefers-reduced-motion (no loop at all; CSS hides the canvas).
+ * Ambient animated background in two layers:
+ * - Orbs canvas (z-index -1): soft brand glows BEHIND all content, above the
+ *   page background. Never washes over text.
+ * - Sparks canvas (default layer): tiny twinkling dots floating OVER content.
+ * - Zero dependencies, DPR capped, counts scale with viewport.
+ * - Honors prefers-reduced-motion (no loop at all; CSS hides both canvases).
  * - Tab-hidden pauses automatically (rAF), resize reseeds.
  */
 export default function AnimatedBackground({ theme }) {
-  const canvasRef = useRef(null);
+  const orbsRef = useRef(null);
+  const sparksRef = useRef(null);
   const themeRef = useRef(theme);
   themeRef.current = theme === 'light' ? 'light' : 'dark';
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || typeof window === 'undefined') return undefined;
+    const orbsCanvas = orbsRef.current;
+    const sparksCanvas = sparksRef.current;
+    if (!orbsCanvas || !sparksCanvas || typeof window === 'undefined') return undefined;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return undefined;
+    const octx = orbsCanvas.getContext('2d');
+    const sctx = sparksCanvas.getContext('2d');
+    if (!octx || !sctx) return undefined;
 
     let w = 0;
     let h = 0;
@@ -58,19 +63,24 @@ export default function AnimatedBackground({ theme }) {
       }));
     };
 
+    const setup = (canvas, ctx, d) => {
+      canvas.width = Math.max(1, Math.round(w * d));
+      canvas.height = Math.max(1, Math.round(h * d));
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+    };
+
     const resize = () => {
       const d = Math.min(window.devicePixelRatio || 1, 1.5);
       w = window.innerWidth;
       h = window.innerHeight;
-      canvas.width = Math.max(1, Math.round(w * d));
-      canvas.height = Math.max(1, Math.round(h * d));
-      ctx.setTransform(d, 0, 0, d, 0, 0);
+      setup(orbsCanvas, octx, d);
+      setup(sparksCanvas, sctx, d);
       seed();
     };
 
     const frame = () => {
       const palette = PALETTES[themeRef.current] || PALETTES.dark;
-      ctx.clearRect(0, 0, w, h);
+      octx.clearRect(0, 0, w, h);
       for (const o of orbs) {
         o.ph += o.sp;
         o.x += o.vx;
@@ -81,14 +91,15 @@ export default function AnimatedBackground({ theme }) {
         if (o.y < -m) o.y = h + m;
         else if (o.y > h + m) o.y = -m;
         const pulse = o.a * (0.7 + 0.3 * Math.sin(o.ph));
-        const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r);
+        const g = octx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r);
         g.addColorStop(0, `rgba(${palette[o.ci]},${pulse.toFixed(3)})`);
         g.addColorStop(1, `rgba(${palette[o.ci]},0)`);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(o.x, o.y, o.r, 0, 6.2832);
-        ctx.fill();
+        octx.fillStyle = g;
+        octx.beginPath();
+        octx.arc(o.x, o.y, o.r, 0, 6.2832);
+        octx.fill();
       }
+      sctx.clearRect(0, 0, w, h);
       for (const s of sparks) {
         s.ph += s.sp;
         s.x += s.vx;
@@ -98,10 +109,10 @@ export default function AnimatedBackground({ theme }) {
         if (s.y < -4) s.y = h + 4;
         else if (s.y > h + 4) s.y = -4;
         const tw = s.a * (0.35 + 0.65 * Math.abs(Math.sin(s.ph)));
-        ctx.fillStyle = `rgba(${palette[s.ci]},${tw.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r, 0, 6.2832);
-        ctx.fill();
+        sctx.fillStyle = `rgba(${palette[s.ci]},${tw.toFixed(3)})`;
+        sctx.beginPath();
+        sctx.arc(s.x, s.y, s.r, 0, 6.2832);
+        sctx.fill();
       }
       raf = requestAnimationFrame(frame);
     };
@@ -115,5 +126,10 @@ export default function AnimatedBackground({ theme }) {
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="animated-bg" aria-hidden="true" />;
+  return (
+    <>
+      <canvas ref={orbsRef} className="animated-bg animated-bg-orbs" aria-hidden="true" />
+      <canvas ref={sparksRef} className="animated-bg animated-bg-sparks" aria-hidden="true" />
+    </>
+  );
 }

@@ -187,17 +187,24 @@ a {
   min-height: 100vh;
   overflow-x: hidden;
   width: 100%;
-  background: var(--mist);
+  /* Transparent on purpose: body carries the same --mist behind, so the
+     orbs canvas (z-index -1) stays visible under all content. */
+  background: transparent;
   color: var(--ink);
 }
 
-/* ── Ambient animated background (experiment): fixed canvas, no pointer ── */
+/* ── Ambient animated background: fixed canvases, no pointer ── */
 .animated-bg {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+/* Soft glows strictly BEHIND content (above the body background). */
+.animated-bg-orbs {
+  z-index: -1;
 }
 
 @media (prefers-reduced-motion: reduce) {
