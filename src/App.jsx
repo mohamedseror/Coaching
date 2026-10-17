@@ -3043,9 +3043,32 @@ function AuthSection({ onDashboard, setOpen, t }) {
   const [confirmation, setConfirmation] = useState(null);
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [codeAttempts, setCodeAttempts] = useState(0);
   const verifierRef = useRef(null);
+
+  // Simple client-side rate limit for account creation. The public API key lets
+  // anyone call signup directly, so this cannot stop a determined script (that
+  // is what App Check is for); it does stop the accidental tap-spam / retry
+  // storms that had created a dozen duplicate accounts in one burst.
+  const SIGNUP_COOLDOWN_MS = 60000;
+  const SIGNUP_THROTTLE_KEY = 'elevate.auth.lastSignupAttempt';
+  const withinSignupCooldown = () => {
+    try {
+      const last = Number(window.localStorage.getItem(SIGNUP_THROTTLE_KEY) || 0);
+      return Boolean(last) && Date.now() - last < SIGNUP_COOLDOWN_MS;
+    } catch {
+      return false;
+    }
+  };
+  const markSignupAttempt = () => {
+    try {
+      window.localStorage.setItem(SIGNUP_THROTTLE_KEY, String(Date.now()));
+    } catch {
+      /* storage unavailable (private mode) — the submit lock still applies */
+    }
+  };
 
   useEffect(() => {
     if (auth.user) {
@@ -3071,7 +3094,16 @@ function AuthSection({ onDashboard, setOpen, t }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (submitting) return;
     setError('');
+    if (mode === 'signup') {
+      if (withinSignupCooldown()) {
+        setError(t('auth.tooManyAttempts'));
+        return;
+      }
+      markSignupAttempt();
+    }
+    setSubmitting(true);
     try {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
       if (mode === 'login') await auth.login(form.email, form.password);
@@ -3084,6 +3116,8 @@ function AuthSection({ onDashboard, setOpen, t }) {
       }
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
+    } finally {
+      setSubmitting(false);
     }
   }
   async function handleForgotPassword() {
@@ -3102,12 +3136,21 @@ function AuthSection({ onDashboard, setOpen, t }) {
     }
   }
   async function handleGoogle() {
+    if (submitting) return;
     setError('');
+    if (withinSignupCooldown()) {
+      setError(t('auth.tooManyAttempts'));
+      return;
+    }
+    markSignupAttempt();
+    setSubmitting(true);
     try {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
       await auth.loginWithGoogle();
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -3300,12 +3343,12 @@ function AuthSection({ onDashboard, setOpen, t }) {
           </button>
         )}
         {resetStatus && <p className="form-status">{resetStatus}</p>}
-        <button className="primary-action" type="submit">
+        <button className="primary-action" type="submit" disabled={submitting}>
           <LogIn size={18} />
           {mode === 'login' ? t('auth.login') : t('auth.signup')}
         </button>
         <div className="social-row">
-          <button className="google-button" type="button" onClick={handleGoogle}>
+          <button className="google-button" type="button" onClick={handleGoogle} disabled={submitting}>
             <GoogleMark />
             {t('auth.google')}
           </button>
