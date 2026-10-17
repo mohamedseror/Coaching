@@ -72,8 +72,12 @@ async function ensureUserProfile(firebaseUser, displayName) {
 
   const existing = snapshot.data();
   // Defense in depth: only allowlisted emails can ever hold the admin role.
-  // Any planted 'admin' value on a non-admin account is reset on every login.
-  const role = adminAccount ? 'admin' : 'client';
+  // Any planted 'admin' value on a non-admin *email* account is reset on every
+  // login. Accounts with no email (phone / anonymous) can never be part of the
+  // email allowlist, so we must not force them to 'client' — doing so used to
+  // demote a linked admin and permanently lock the owner out.
+  const hasEmail = Boolean(firebaseUser.email);
+  const role = adminAccount ? 'admin' : (hasEmail ? 'client' : (existing.role || 'client'));
   const merged = {
     ...existing,
     ...baseProfile,
