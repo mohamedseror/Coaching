@@ -151,7 +151,8 @@ function verifyPaymobHmac(obj, receivedHmac, secret) {
     return value === undefined || value === null ? '' : String(value);
   }).join('');
   const computed = crypto.createHmac('sha512', secret).update(concatenated).digest('hex');
-  return computed === receivedHmac;
+  if (typeof receivedHmac !== 'string' || receivedHmac.length !== computed.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(computed, 'utf8'), Buffer.from(receivedHmac, 'utf8'));
 }
 
 exports.paymobWebhook = onRequest({ secrets: [PAYMOB_HMAC_SECRET] }, async (req, res) => {

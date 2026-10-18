@@ -196,13 +196,30 @@ service cloud.firestore {
           )
         )
       );
-      allow create: if isAdmin() || (
-        signedIn() &&
-        request.resource.data.recipientType == 'admin' &&
-        request.resource.data.createdBy == request.auth.uid
-      ) || (
-        request.resource.data.recipientType == 'admin' &&
-        request.resource.data.createdBy == 'guest'
+      // Only admins (any audience) or a signed-in owner notifying the admin may
+      // create: the signed-in branch also forces createdBy to be the caller's own
+      // uid, so nobody can impersonate another account's notification. The field
+      // allowlist + length caps stop unbounded documents and phishing payloads.
+      // The previous `createdBy == 'guest'` branch required no authentication at
+      // all and was unreachable by legitimate code (checkout itself needs a
+      // login), so it only enabled anonymous admin-notification spam: removed.
+      allow create: if (
+        request.resource.data.keys().hasOnly([
+          'type', 'title', 'body', 'recipientType', 'recipientId', 'priority',
+          'actionType', 'actionTarget', 'expiresAt', 'createdBy', 'read',
+          'readBy', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.recipientType in ['admin', 'client', 'all'] &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() <= 200 &&
+        request.resource.data.body is string &&
+        request.resource.data.body.size() <= 2000
+      ) && (
+        isAdmin() || (
+          signedIn() &&
+          request.resource.data.recipientType == 'admin' &&
+          request.resource.data.createdBy == request.auth.uid
+        )
       );
       allow update: if isAdmin() || (
         signedIn() && (

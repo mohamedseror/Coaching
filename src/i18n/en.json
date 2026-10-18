@@ -17,7 +17,8 @@
     "darkMode": "Dark mode",
     "lightMode": "Light mode",
     "language": "Language",
-    "book": "Book a call"
+    "book": "Book a call",
+    "menu": "Menu"
   },
   "hero": {
     "eyebrow": "Online body transformation coaching",
@@ -143,7 +144,8 @@
     "body": "These cards are designed to load approved client photos from Firebase Storage. Until Malek uploads real client media, the app shows calm placeholders with the same layout.",
     "fallbackCaption": "Photos pending upload",
     "before": "Before",
-    "after": "After"
+    "after": "After",
+    "empty": "Results will appear here soon."
   },
   "how": {
     "eyebrow": "How it works",
@@ -277,7 +279,8 @@
       "providerDisabled": "This login method isn't enabled yet. Please use email and password, or contact Malek.",
       "smsQuota": "Daily SMS limit reached. Please try again tomorrow, or log in with email.",
       "generic": "Something went wrong. Please try again."
-    }
+    },
+    "namePlaceholder": "Your full name"
   },
   "onboarding": {
     "eyebrow": "Welcome to Elevate",
@@ -348,7 +351,21 @@
       "knock_knees": "Knock Knees",
       "bow_legs": "Bow Legs",
       "normal": "Normal Posture"
-    }
+    },
+    "ageRangeError": "Age must be between 15 and 90.",
+    "frontPhoto": "Front photo",
+    "heightRangeError": "Height must be between 120 and 230 cm.",
+    "nameRequired": "Please enter your name.",
+    "packageLabel": "Your package",
+    "photoSizeError": "Each photo must be smaller than 5 MB.",
+    "photoTypeError": "Please choose an image file (JPG or PNG).",
+    "photosHint": "Upload a clear front photo and a side photo. Your coach reviews them before approval.",
+    "photosRequired": "Both a front photo and a side photo are required.",
+    "photosTitle": "Assessment photos (required)",
+    "replaceFront": "Replace front photo",
+    "replaceSide": "Replace side photo",
+    "sidePhoto": "Side photo",
+    "weightRangeError": "Weight must be between 30 and 300 kg."
   },
   "aiCoach": {
     "title": "AI Nutrition & Fitness Coach",
@@ -428,7 +445,14 @@
       "proposeHint": "Ask for swaps, schedule changes, or foods you need replaced. Coach Malek reviews this before changing your active plan.",
       "proposePlaceholder": "e.g. Swap 150g Chicken Breast for 180g White Fish in Meal 2...",
       "submitProposal": "Send Request",
-      "proposedSuccess": "Meal plan proposed! Coach Malek will review and activate it soon."
+      "proposedSuccess": "Meal plan proposed! Coach Malek will review and activate it soon.",
+      "dayTotals": "Plan day totals",
+      "drinkLabel": "Drink",
+      "emptyMeal": "No items added to this meal yet.",
+      "mealFallback": "Meal",
+      "mealLabel": "Meal",
+      "mealTotals": "Meal totals",
+      "unnamedFood": "Food item"
     },
     "progress": {
       "guideTitle": "Body Metrics & Progress Analytics",
@@ -572,7 +596,11 @@
       "left": "left",
       "inputPlaceholder": "e.g. I run out of rice today, what can I substitute for 150g cooked rice?",
       "thinking": "AI Coach is calculating response...",
-      "errorReply": "Sorry, I could not process your request right now."
+      "errorReply": "Sorry, I could not process your request right now.",
+      "conversationLabel": "Conversation",
+      "newChat": "New Chat",
+      "newChatOption": "New chat",
+      "untitledChat": "Chat"
     },
     "tracking": {
       "guideTitle": "Daily Loops",
@@ -618,7 +646,27 @@
       "statusModified": "Modified / Swapped",
       "statusSkipped": "Skipped Meal",
       "saveLog": "Save Day",
-      "saveSuccess": "Daily log saved successfully!"
+      "saveSuccess": "Daily log saved successfully!",
+      "caloriesLabel": "Calories",
+      "consumedHint": "Check items after eating — remaining updates automatically",
+      "consumedSuffix": "consumed",
+      "consumedTitle": "Today's consumption",
+      "macroWarn": "⚠️ Calories and macros mismatch — please check item label values.",
+      "noMealsAssigned": "No meals assigned yet. Coach Malek will prepare your meals and drinks shortly!",
+      "proteinLabel": "Protein",
+      "remainingLabel": "Remaining",
+      "requiredLabel": "Required per day",
+      "savedLabel": "Saved",
+      "surveyEnergy": "Energy",
+      "surveyHunger": "Hunger",
+      "surveyMood": "Mood",
+      "surveyTitle": "Daily survey",
+      "targetCalories": "Target calories",
+      "targetProtein": "Target protein",
+      "targetWater": "Target water",
+      "targetsHint": "Fixed by your assessment — logging food never changes these",
+      "targetsTitle": "Daily targets (Required)",
+      "waterLabel": "Water"
     },
     "transformations": {
       "guideTitle": "Personal Transformation Photos",
@@ -637,7 +685,28 @@
       "whyUsefulTitle": "Why is it useful?",
       "whyUsefulBody": "Mastering correct form prevents injury, maximizes target muscle activation, and protects posture.",
       "noVideos": "No exercise videos published for this tier yet."
-    }
+    },
+    "accountPendingBody": "Your account is under review. Once the coach approves it, you will be able to choose a package and submit payment.",
+    "accountPendingTitle": "Account pending approval",
+    "files": {
+      "guideTitle": "Files from your coach",
+      "title": "My files",
+      "whatIsThisBody": "Images, PDFs, and videos your coach shares specifically with you.",
+      "whatIsThisTitle": "What is this?"
+    },
+    "legendActual": "Actual",
+    "legendProjected": "Projected",
+    "legendTarget": "Target",
+    "loading": "Loading...",
+    "paymentUnderReview": "Your payment was received and is under review. Your dashboard unlocks as soon as the coach approves it.",
+    "pendingRecheck": "Check approval status",
+    "progressChart": "Progress chart",
+    "projectionInconsistent": "Your recent progress is inconsistent, so we need more data before estimating a reliable target date.",
+    "projectionKeepRecording": "Keep recording your progress to generate a target projection.",
+    "projectionLabel": "Target projection",
+    "projectionMovingAway": "Your recent trend is moving away from the target, so no projection is shown yet.",
+    "projectionTargetReached": "Target reached.",
+    "stepsUnit": "steps"
   },
   "admin": {
     "title": "Admin Control Center",
@@ -672,7 +741,15 @@
       "recentUploads": "Recent Photos & Submissions",
       "vsPrior30d": "vs prior 30 days",
       "trendNew": "new",
-      "submitted7d": "submitted in the last 7 days"
+      "submitted7d": "submitted in the last 7 days",
+      "newAccountTitle": "New Account Registration",
+      "noActivity": "No activity yet. New registrations, reservations, and requests will appear here.",
+      "pendingAccounts": "Accounts Awaiting Approval",
+      "pendingAccountsHint": "Approve accounts so clients can subscribe",
+      "reviewAccount": "Review Account",
+      "unreadNotifications": "Unread Notifications",
+      "unreadNotificationsHint": "Across all admin events",
+      "viewDetails": "View"
     },
     "reservationSearch": {
       "searchPlaceholder": "Search receipts by name, phone, or package...",
@@ -697,7 +774,16 @@
       "mediaTitle": "Media & Image Assets",
       "uploadMedia": "Upload New Asset",
       "replaceImage": "Replace Image",
-      "deleteImage": "Delete Asset"
+      "deleteImage": "Delete Asset",
+      "aboutImageHint": "Independent management for the coach portrait image in the About section.",
+      "aboutImageTitle": "2. ABOUT PAGE IMAGE",
+      "confirmReset": "Reset Home Hero Image to default coach photo?",
+      "currentImage": "Current Hero Image",
+      "heroImageHint": "Independent management for the primary image displayed in the landing page hero section.",
+      "heroImageTitle": "1. HOME HERO IMAGE",
+      "resetToDefault": "Reset to Default",
+      "uploadNewAbout": "Upload / Replace About Image",
+      "uploadNewHero": "Upload / Replace Hero Image"
     },
     "clientMgmt": {
       "title": "Client Directory",
@@ -722,7 +808,8 @@
         "aiCoach": "AI Coach Settings",
         "subscription": "Subscription & Package",
         "requests": "Requests & Submissions",
-        "activity": "Activity Log"
+        "activity": "Activity Log",
+        "files": "Files & Media"
       },
       "dailyLogsTitle": "Client daily logs",
       "dailyLogsHint": "Use this area to review the client log flow. Admin editing permissions have not been changed.",
@@ -750,7 +837,15 @@
       "currentPackageLabel": "Current Package",
       "newPackageLabel": "New Active Package",
       "confirmPackageChangeExplanation": "This changes the client CURRENT ACCESS (dashboard gating, workout videos, and entitlements) to the new package immediately. This action does NOT alter or recalculate their historical purchase/payment record.",
-      "confirmApplyBtn": "Confirm & Apply Change"
+      "confirmApplyBtn": "Confirm & Apply Change",
+      "assessmentPhotosTitle": "Physical Assessment Photos",
+      "currentPlanTitle": "Current plan",
+      "noAssessmentPhotos": "No assessment photos uploaded yet. They appear here once the client completes onboarding.",
+      "pendingAccountHint": "This account cannot access packages or the dashboard yet. Review the file, then approve the account so the client can choose a package and pay.",
+      "pendingAccountTitle": "Account pending approval",
+      "pendingApprovalHint": "This client cannot access the full dashboard yet. Prepare their profile, targets, nutrition plan, and package below, then approve. Everything prepared appears immediately after approval — nothing needs re-entering.",
+      "pendingApprovalTitle": "Pending approval",
+      "pendingReviewHint": "Clients waiting for approval appear first. Open a pending file, prepare their setup, then approve."
     },
     "requestsInbox": {
       "title": "Centralized Requests & Inbox",
@@ -925,7 +1020,21 @@
       "saving": "Saving…",
       "libraryNone": "No new items — everything is already in the library.",
       "librarySaved": "new items saved to the food library.",
-      "estimatedTitle": "AI-estimated values — please review"
+      "estimatedTitle": "AI-estimated values — please review",
+      "addFromLibrary": "Add from library",
+      "addItem": "Add custom item",
+      "addMeal": "Add meal / drink",
+      "clientEditHint": "Adjust this client plan below. The global food library lives in Plans — new foods added there are immediately available here.",
+      "dayTotals": "Day totals",
+      "empty": "No meals prepared yet. Add breakfast, lunch, dinner, snacks, and drinks in advance.",
+      "mealFallback": "Meal",
+      "mealNotes": "Notes",
+      "mealNotesPlaceholder": "Timing, preparation, alternatives",
+      "mealTitle": "Meal title",
+      "mealTitlePlaceholder": "e.g. Breakfast, Post-workout drink",
+      "mealType": "Type",
+      "ownershipHint": "This is the primary place for the food library above and client plan assignment. Inside a client file you see the same plan with that client targets — both edit the same plan, never a copy.",
+      "prepareHint": "Prepare meals and drinks in advance — the client sees this plan immediately after approval without changing daily tracking."
     },
     "packages": "Edit package details",
     "backToPackages": "Back to packages",
@@ -1013,7 +1122,85 @@
     "metricEnergy": "Energy",
     "save": "Save",
     "uploading": "Uploading...",
-    "saved": "Progress saved"
+    "saved": "Progress saved",
+    "approveAccount": "Approve account",
+    "cancel": "Cancel",
+    "contactClient": "Contact client on WhatsApp",
+    "dailyActivity": {
+      "drinksDone": "Drinks completed",
+      "hint": "Latest two days only. Older records stay saved for history and progress.",
+      "mealsDone": "Meals completed",
+      "noRecord": "No record for this day.",
+      "title": "Recent daily activity",
+      "today": "Today",
+      "yesterday": "Yesterday"
+    },
+    "displaySettings": "Display Settings",
+    "displaySettingsHint": "Language and appearance apply immediately across the whole website.",
+    "edit": "Edit",
+    "files": {
+      "adminHint": "Files uploaded here are visible only to this client in their dashboard.",
+      "chooseFile": "Choose file",
+      "confirmDelete": "Delete this file? The client will no longer see it.",
+      "descriptionPlaceholder": "Short note about this file",
+      "download": "Download",
+      "empty": "No files shared yet.",
+      "fileDescription": "Description (optional)",
+      "fileTitle": "Title (optional)",
+      "open": "Open",
+      "sizeError": "This file is too large for its type.",
+      "titlePlaceholder": "e.g. Week 4 meal plan PDF",
+      "typeError": "Only images, videos, and PDF files are supported.",
+      "typesHint": "Supported: images (max 5 MB), videos (max 50 MB), PDFs (max 15 MB).",
+      "untitled": "Untitled file",
+      "uploadCta": "Upload file",
+      "uploadFailed": "Upload failed. Please try again.",
+      "uploadTitle": "Upload a file for this client"
+    },
+    "managePackagesCta": "Manage packages & pricing",
+    "notifications": {
+      "accountApprovedBody": "Your account was approved. Choose your package and submit payment to continue.",
+      "accountApprovedTitle": "Account approved",
+      "planApprovedBody": "Coach Malek approved your meal plan request. Check My Plan for the update.",
+      "planApprovedTitle": "Meal plan approved",
+      "planRejectedBody": "Coach Malek reviewed your meal plan request. Send a new request if you need changes.",
+      "planRejectedTitle": "Meal plan request reviewed",
+      "planUpdatedBody": "Coach Malek updated your nutrition plan. Check My Plan for details.",
+      "planUpdatedTitle": "Nutrition plan updated",
+      "subscriptionActiveBody": "Your coaching subscription is now active. Open your dashboard to start.",
+      "subscriptionActiveTitle": "Subscription activated",
+      "subscriptionRejectedBody": "Your subscription request needs attention. Please contact Coach Malek.",
+      "subscriptionRejectedTitle": "Subscription request update"
+    },
+    "nutritionLib": {
+      "addFood": "Add food",
+      "calories": "Calories (kcal)",
+      "carbs": "Carbs (g)",
+      "category": "Category",
+      "confirmDelete": "Delete this food from the library?",
+      "disable": "Disable",
+      "disableTitle": "Disable for client plans",
+      "empty": "No foods yet. Add the first meal or drink above.",
+      "enable": "Enable",
+      "enableTitle": "Enable for client plans",
+      "fats": "Fats (g)",
+      "foodName": "Food / meal name",
+      "foodNamePlaceholder": "e.g. Grilled chicken + rice",
+      "hint": "Only admins manage this library. Add meals, drinks, and ingredients with quantities and macros, then reuse them inside client plans.",
+      "ingredients": "Ingredients",
+      "ingredientsPlaceholder": "e.g. 150g chicken breast, 200g cooked rice, salad",
+      "isActive": "Available for client plans",
+      "nameRequired": "Food name is required.",
+      "protein": "Protein (g)",
+      "quantity": "Quantity",
+      "title": "Food & meal library",
+      "unit": "Unit",
+      "unitPlaceholder": "g / ml / cup"
+    },
+    "packagesSummaryHint": "Packages, pricing, discounts, and offers are managed in one place. Public pricing updates as soon as you save there.",
+    "saveError": "Failed to submit plan proposal.",
+    "savedLabel": "Saved",
+    "selectFood": "Select food..."
   },
   "footer": {
     "tagline": "Online coaching from Egypt, built for honest progress worldwide.",

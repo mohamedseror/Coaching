@@ -2854,7 +2854,7 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
         recipientType: 'admin',
         actionType: 'nav_tab',
         actionTarget: 'subscriptions',
-        createdBy: user?.uid || 'guest'
+        createdBy: user.uid
       });
 
       setStatus(t('checkout.success'));
