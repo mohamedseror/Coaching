@@ -5705,9 +5705,9 @@ function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLan
     };
     if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
       usingIdle = true;
-      idleId = window.requestIdleCallback(runInitialLoads, { timeout: 1500 });
+      idleId = window.requestIdleCallback(runInitialLoads, { timeout: 200 });
     } else {
-      idleId = window.setTimeout(runInitialLoads, 250);
+      idleId = window.setTimeout(runInitialLoads, 100);
     }
     return () => {
       cancelled = true;
