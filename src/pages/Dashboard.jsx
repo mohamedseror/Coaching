@@ -1027,3 +1027,5 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, setActiveT
   );
 }
 
+export default Dashboard;
+

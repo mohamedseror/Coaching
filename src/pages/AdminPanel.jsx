@@ -2689,9 +2689,9 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
           <h1>{t('admin.title')}</h1>
           <p>{t('admin.guard')}</p>
         </div>
-      </main>
-    );
-  }
+    </main>
+  );
+}
 
   return (
     <main className="admin-page admin-view">
@@ -4595,4 +4595,6 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
     </main>
   );
 }
+
+export default AdminPanel;
 
