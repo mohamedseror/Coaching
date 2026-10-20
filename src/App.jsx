@@ -23,7 +23,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel.jsx'));
 function App() {
   const { t, language, dir, setLanguage } = useLanguage();
-  const { user, isAdmin, loading: authLoading, logout } = useAuth();
+  const { user, profile, isAdmin, loading: authLoading, logout } = useAuth();
   const [view, setView] = useState(() => parseRoute(window.location.pathname).view);
   const [dashboardTab, setDashboardTab] = useState(() => {
     const route = parseRoute(window.location.pathname);
@@ -180,7 +180,7 @@ function App() {
             </div>
           </main>
         ) : (
-          <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('dashboard.loading')}</p></div></main>}><Dashboard t={t} language={language} onGo={goTo} activeTab={dashboardTab} setActiveTab={setDashboardTab} /></Suspense>
+          <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('dashboard.loading')}</p></div></main>}><Dashboard t={t} language={language} onGo={goTo} onRenew={() => startCheckout(profile?.purchasedPackageId || 'momentum')} activeTab={dashboardTab} setActiveTab={setDashboardTab} /></Suspense>
         )
       ) : view === 'admin' ? (
         authLoading ? (

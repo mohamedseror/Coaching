@@ -14,7 +14,7 @@ import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYT
 import { TransformationCard } from '../components/shared.jsx';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
 
-export function Dashboard({ activeTab: propActiveTab, language, onGo, setActiveTab: propSetActiveTab, t }) {
+export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
   const { user, profile, hasActiveSubscription, isAdmin, resendVerification, refreshProfile } = useAuth();
   const subscriptionExpired = !isAdmin && isSubscriptionExpired(profile);
   const hadPriorSubscription = Boolean(profile?.purchasedPackageId || profile?.purchaseSnapshot);
@@ -466,16 +466,36 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, setActiveT
           {myReservations.length > 0 && myReservations[0].status === 'pending' ? (
             <p className="admin-hint">{t('dashboard.paymentUnderReview', 'Your payment was received and is under review. Your dashboard unlocks as soon as the coach approves it.')}</p>
           ) : (
-            <button
-              className="primary-action compact"
-              type="button"
-              onClick={() => {
-                onGo('home');
-                window.setTimeout(() => document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' }), 20);
-              }}
-            >
-              {t('dashboard.pendingCta')}
-            </button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+              {hadPriorSubscription && onRenew ? (
+                <button className="primary-action compact" type="button" onClick={onRenew}>
+                  {t('dashboard.renewCta', 'Renew subscription')}
+                </button>
+              ) : (
+                <button
+                  className="primary-action compact"
+                  type="button"
+                  onClick={() => {
+                    onGo('home');
+                    window.setTimeout(() => document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' }), 20);
+                  }}
+                >
+                  {t('dashboard.pendingCta')}
+                </button>
+              )}
+              {hadPriorSubscription && (
+                <button
+                  className="switch-button"
+                  type="button"
+                  onClick={() => {
+                    onGo('home');
+                    window.setTimeout(() => document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' }), 20);
+                  }}
+                >
+                  {t('dashboard.chooseOtherPackage', 'Choose a different package')}
+                </button>
+              )}
+            </div>
           )}
           <button
             className="switch-button"
