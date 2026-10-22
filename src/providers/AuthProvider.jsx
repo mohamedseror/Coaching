@@ -72,21 +72,44 @@ async function ensureUserProfile(firebaseUser, displayName) {
 
   const existing = snapshot.data();
   // Defense in depth: only allowlisted emails can ever hold the admin role.
-  // Any planted 'admin' value on a non-admin account is reset on every login.
-  const role = adminAccount ? 'admin' : 'client';
+  // Any planted 'admin' value on a non-admin *email* account is reset on every
+  // login. Accounts with no email (phone / anonymous) can never be part of the
+  // email allowlist, so we must not force them to 'client' — doing so used to
+  // demote a linked admin and permanently lock the owner out.
+  const hasEmail = Boolean(firebaseUser.email);
+  const role = adminAccount ? 'admin' : (hasEmail ? 'client' : (existing.role || 'client'));
+  // Keep a name the client set (e.g. in onboarding); fall back to auth data.
+  const resolvedDisplayName = existing.displayName || baseProfile.displayName;
+  const subscriptionStatus = existing.subscriptionStatus || baseProfile.subscriptionStatus;
+  // Never overwrite an explicit admin decision; legacy docs without the field
+  // count as approved only if they already hold an active subscription.
+  const accountApproved = existing.accountApproved ?? (existing.subscriptionStatus === 'active' ? true : baseProfile.accountApproved);
+  const packageId = existing.packageId || baseProfile.packageId;
+  const photoURL = firebaseUser.photoURL || existing.photoURL || '';
   const merged = {
     ...existing,
     ...baseProfile,
     role,
-    // Keep a name the client set (e.g. in onboarding); fall back to auth data.
-    displayName: existing.displayName || baseProfile.displayName,
-    subscriptionStatus: existing.subscriptionStatus || baseProfile.subscriptionStatus,
-    // Never overwrite an explicit admin decision; legacy docs without the field
-    // count as approved only if they already hold an active subscription.
-    accountApproved: existing.accountApproved ?? (existing.subscriptionStatus === 'active' ? true : baseProfile.accountApproved),
-    packageId: existing.packageId || baseProfile.packageId
+    displayName: resolvedDisplayName,
+    subscriptionStatus,
+    accountApproved,
+    packageId,
+    photoURL
   };
-  await setDoc(userRef, merged, { merge: true });
+  // Only pay for a write when something actually changed. Previously every
+  // single auth state change rewrote the doc (extra round-trip before the
+  // dashboard could render). updatedAt is bumped only alongside a real change.
+  const needsWrite =
+    existing.role !== role ||
+    existing.displayName !== resolvedDisplayName ||
+    existing.subscriptionStatus !== subscriptionStatus ||
+    existing.accountApproved !== accountApproved ||
+    existing.packageId !== packageId ||
+    (existing.photoURL || '') !== photoURL ||
+    existing.email !== baseProfile.email;
+  if (needsWrite) {
+    await setDoc(userRef, { ...merged, updatedAt: serverTimestamp() }, { merge: true });
+  }
   return merged;
 }
 

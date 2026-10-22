@@ -4,6 +4,7 @@ import App from './App.jsx';
 import { AuthProvider } from './providers/AuthProvider.jsx';
 import { LanguageProvider } from './providers/LanguageProvider.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
+import './fonts.css';
 import './styles.css';
 
 createRoot(document.getElementById('root')).render(

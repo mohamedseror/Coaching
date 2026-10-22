@@ -25,7 +25,10 @@ const IFRAME_ID = 1059813;
 const PAYMOB_BASE = 'https://accept.paymob.com/api';
 
 const ALLOWED_ORIGINS = [
-  'https://coachmalek.mohamedredaa1999.workers.dev',
+  // Production host plus every Wrangler version-preview host
+  // (2042a813-coachmalek...workers.dev), which would otherwise fail CORS
+  // when testing a preview before promoting it.
+  /^https:\/\/[a-z0-9-]+\.mohamedredaa1999\.workers\.dev$/,
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:3000'
@@ -151,7 +154,8 @@ function verifyPaymobHmac(obj, receivedHmac, secret) {
     return value === undefined || value === null ? '' : String(value);
   }).join('');
   const computed = crypto.createHmac('sha512', secret).update(concatenated).digest('hex');
-  return computed === receivedHmac;
+  if (typeof receivedHmac !== 'string' || receivedHmac.length !== computed.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(computed, 'utf8'), Buffer.from(receivedHmac, 'utf8'));
 }
 
 exports.paymobWebhook = onRequest({ secrets: [PAYMOB_HMAC_SECRET] }, async (req, res) => {

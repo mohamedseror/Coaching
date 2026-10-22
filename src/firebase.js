@@ -40,6 +40,7 @@ import {
   uploadBytesResumable
 } from 'firebase/storage';
 import { getFunctions, httpsCallable } from 'firebase/functions';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -53,6 +54,20 @@ const firebaseConfig = {
 const hasFirebaseConfig = Object.values(firebaseConfig).every(Boolean);
 
 const app = hasFirebaseConfig ? initializeApp(firebaseConfig) : null;
+
+// App Check: proves every Auth/Firestore call comes from the real app, which
+// stops scripted account-spam bots that otherwise only need the public API key.
+// Dormant until VITE_RECAPTCHA_SITE_KEY is provided (register the web app in
+// Firebase Console -> App Check -> reCAPTCHA v3), then enforcement is switched
+// on in the console. ReCaptchaV3Provider keeps this dependency-free.
+const appCheckSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
+const appCheck = app && appCheckSiteKey
+  ? initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true
+    })
+  : null;
+
 const auth = app ? getAuth(app) : null;
 const db = app ? getFirestore(app) : null;
 const storage = app ? getStorage(app) : null;
@@ -89,6 +104,7 @@ const ensureFirebase = () => {
 export {
   RecaptchaVerifier,
   addDoc,
+  appCheck,
   askAiCoach,
   auth,
   collection,

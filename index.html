@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,25 +10,22 @@
     <title>Elevate with Malek | Online Fitness Coaching (AR/EN)</title>
     <link rel="canonical" href="https://coachmalek.mohamedredaa1999.workers.dev/" />
     <meta name="theme-color" content="#123c3a" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://res.cloudinary.com" />
-    <!-- Preload the two Fraunces latin files (hero display font = the CLS
-      culprit). Versioned Google URLs: if they ever 404, the browser falls
-      back to the stylesheet path below — graceful by design. -->
+    <!-- Self-hosted fonts: preload the two latin files (display + body) from our
+      own origin so they are ready before first paint — no swap, no layout shift. -->
     <link
       rel="preload"
       as="font"
       type="font/woff2"
       crossorigin
-      href="https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxCFTeO-U.woff2"
+      href="/fonts/fraunces-latin.woff2"
     />
     <link
       rel="preload"
       as="font"
       type="font/woff2"
       crossorigin
-      href="https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeA.woff2"
+      href="/fonts/splinesans-latin.woff2"
     />
     <link
       rel="preload"
@@ -37,23 +34,17 @@
       imagesizes="(max-width: 760px) 94vw, 400px"
       fetchpriority="high"
     />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,750&family=Spline+Sans:wght@400;500;600;700&display=swap"
-      media="print"
-      onload="this.media='all'"
-    />
-    <noscript>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,750&family=Spline+Sans:wght@400;500;600;700&display=swap"
-      />
-    </noscript>
     <script>
       try {
         var savedTheme = localStorage.getItem('elevate-theme');
         document.documentElement.dataset.theme =
           savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark';
+        // Apply language direction BEFORE first paint/stylesheet, so the layout
+        // never mirrors LTR<->RTL after load. That late flip was the 0.68 CLS
+        // culprit (the whole page jumped horizontally once React mounted).
+        var savedLang = localStorage.getItem('elevate-language') || 'en';
+        document.documentElement.lang = savedLang;
+        document.documentElement.dir = savedLang === 'ar' ? 'rtl' : 'ltr';
       } catch (e) {
         document.documentElement.dataset.theme = 'dark';
       }

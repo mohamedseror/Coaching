@@ -12,6 +12,29 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    // Allowlisted owner/admin emails. MUST match VITE_ADMIN_EMAIL in the frontend
+    // build (rules cannot read env vars, so the list is duplicated here on purpose).
+    // The `email_verified` check is mandatory: Firebase can host several accounts
+    // for the same address (unverified duplicates), so matching on the email alone
+    // would let an impostor with an unverified clone promote themselves to admin.
+    function isAdminEmail() {
+      return signedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email in [
+          'mohamedredaa1999@gmail.com'
+        ];
+    }
+
+    // Escape hatch: an allowlisted admin whose profile role was ever flipped to
+    // 'client' can always re-assert role == 'admin' on their OWN document. This
+    // breaks the old deadlock where only an existing admin could restore the role.
+    function canSelfBootstrapAdmin(userId) {
+      return isAdminEmail() &&
+        request.auth.uid == userId &&
+        resource.data.get('role', null) != 'admin' &&
+        request.resource.data.get('role', null) == 'admin';
+    }
+
     // Assessment content is only available after subscription/payment approval.
     // UI gates hide it earlier; this enforces the same rule against direct reads.
     function hasApprovedSubscription() {
@@ -31,7 +54,7 @@ service cloud.firestore {
       // because dot-access on a missing field errors (deny). This keeps the
       // rule working on older docs that predate the purchase fields, while any
       // actual drift between old and new values still denies.
-      allow update: if isAdmin() || (signedIn() && request.auth.uid == userId
+      allow update: if isAdmin() || canSelfBootstrapAdmin(userId) || (signedIn() && request.auth.uid == userId
         && request.resource.data.get('role', null) == resource.data.get('role', null)
         && request.resource.data.get('subscriptionStatus', null) == resource.data.get('subscriptionStatus', null)
         && request.resource.data.get('packageId', null) == resource.data.get('packageId', null)
@@ -47,13 +70,19 @@ service cloud.firestore {
         && request.resource.data.get('purchaseSnapshot', null) == resource.data.get('purchaseSnapshot', null)
         && request.resource.data.get('purchaseHistory', null) == resource.data.get('purchaseHistory', null));
       // Create path is privilege-locked: no one can plant admin role,
-      // active subscription, or approval on a brand-new account.
-      // (Admin accounts are bootstrapped from the allowlisted email
-      // on every login, so they never depend on this path.)
+      // active subscription, or approval on a brand-new account. The single
+      // exception is a verified allowlisted admin email creating its own doc
+      // (needed the very first time, before any admin exists).
       allow create: if signedIn() && request.auth.uid == userId
-        && request.resource.data.get('role', 'client') == 'client'
-        && request.resource.data.get('subscriptionStatus', 'pending') == 'pending'
-        && request.resource.data.get('accountApproved', false) == false;
+        && (
+          (isAdminEmail()
+            && request.resource.data.get('role', 'client') == 'admin'
+            && request.resource.data.get('subscriptionStatus', 'active') == 'active'
+            && request.resource.data.get('accountApproved', true) == true)
+          || (request.resource.data.get('role', 'client') == 'client'
+            && request.resource.data.get('subscriptionStatus', 'pending') == 'pending'
+            && request.resource.data.get('accountApproved', false) == false)
+        );
       allow delete: if isAdmin();
     }
 
@@ -101,6 +130,16 @@ service cloud.firestore {
     match /videos/{videoId} {
       allow read: if isAdmin() || (signedIn() && hasApprovedSubscription());
       allow write: if isAdmin();
+    }
+
+    match /revenueManual/{entryId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /revenueOverrides/{overrideId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if isAdmin();
     }
 
     match /nutritionPlans/{planId} {
@@ -167,13 +206,30 @@ service cloud.firestore {
           )
         )
       );
-      allow create: if isAdmin() || (
-        signedIn() &&
-        request.resource.data.recipientType == 'admin' &&
-        request.resource.data.createdBy == request.auth.uid
-      ) || (
-        request.resource.data.recipientType == 'admin' &&
-        request.resource.data.createdBy == 'guest'
+      // Only admins (any audience) or a signed-in owner notifying the admin may
+      // create: the signed-in branch also forces createdBy to be the caller's own
+      // uid, so nobody can impersonate another account's notification. The field
+      // allowlist + length caps stop unbounded documents and phishing payloads.
+      // The previous `createdBy == 'guest'` branch required no authentication at
+      // all and was unreachable by legitimate code (checkout itself needs a
+      // login), so it only enabled anonymous admin-notification spam: removed.
+      allow create: if (
+        request.resource.data.keys().hasOnly([
+          'type', 'title', 'body', 'recipientType', 'recipientId', 'priority',
+          'actionType', 'actionTarget', 'expiresAt', 'createdBy', 'read',
+          'readBy', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.recipientType in ['admin', 'client', 'all'] &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() <= 200 &&
+        request.resource.data.body is string &&
+        request.resource.data.body.size() <= 2000
+      ) && (
+        isAdmin() || (
+          signedIn() &&
+          request.resource.data.recipientType == 'admin' &&
+          request.resource.data.createdBy == request.auth.uid
+        )
       );
       allow update: if isAdmin() || (
         signedIn() && (
