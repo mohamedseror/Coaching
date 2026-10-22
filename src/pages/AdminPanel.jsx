@@ -1273,6 +1273,14 @@ export function ClientPhotoEditor({ clients, failed, form, live, onChange, onCle
   );
 }
 
+function toDateInputValue(value) {
+  if (!value) return '';
+  if (typeof value === 'string') return value.slice(0, 10);
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value.seconds === 'number') return new Date(value.seconds * 1000).toISOString().slice(0, 10);
+  return '';
+}
+
 export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLanguage, onTheme, overrides, setActiveTab: propSetActiveTab, t, theme }) {
   const { isAdmin, user } = useAuth();
   const { unreadCount: adminUnreadCount } = useNotifications(user, isAdmin);
@@ -1354,6 +1362,16 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
 
   const [clients, setClients] = useState([]);
   const [reservations, setReservations] = useState([]);
+  const [financialEntries, setFinancialEntries] = useState([]);
+  const [financialSaving, setFinancialSaving] = useState(false);
+  const [financialEditId, setFinancialEditId] = useState(null);
+  const todayInput = () => new Date().toISOString().slice(0, 10);
+  const [financialEditForm, setFinancialEditForm] = useState({ clientName: '', amount: '', packageId: '', note: '', date: '', isTrial: false, removeUser: false });
+  const [financialShowAdd, setFinancialShowAdd] = useState(false);
+  const [financialAddForm, setFinancialAddForm] = useState({ clientName: '', amount: '', packageId: '', note: '', date: todayInput(), isTrial: false, removeUser: false });
+  const [ledgerSearch, setLedgerSearch] = useState('');
+  const [financialShowHidden, setFinancialShowHidden] = useState(false);
+  const [revenueOverrides, setRevenueOverrides] = useState({});
   const liveResults = usePublicResults(fallbackTransformations);
   const [resultForms, setResultForms] = useState({});
   const [resultDrafts, setResultDrafts] = useState([]);
@@ -1371,7 +1389,8 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
     });
     setCaptionsSeeded(true);
   }, [liveResults, captionsSeeded]);
-  const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', packageId: 'momentum', file: null });
+  const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', file: null, assignToAll: true, assignedClientIds: [] });
+  const [videoClientSearch, setVideoClientSearch] = useState('');
   const [editingPackageId, setEditingPackageId] = useState(null);
   const [packageForm, setPackageForm] = useState({
     id: 'momentum',
@@ -1544,6 +1563,30 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
         setReservations(rows);
       }
     }
+    async function loadFinancialEntries() {
+      if (!db || !isAdmin) return;
+      try {
+        const snapshot = await getDocs(query(collection(db, 'revenueManual'), orderBy('date', 'desc'), limit(200)));
+        if (!cancelled) {
+          setFinancialEntries(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+        }
+      } catch (err) {
+        console.warn('loadFinancialEntries error', err);
+      }
+    }
+    async function loadRevenueOverrides() {
+      if (!db || !isAdmin) return;
+      try {
+        const snapshot = await getDocs(collection(db, 'revenueOverrides'));
+        if (!cancelled) {
+          const map = {};
+          snapshot.docs.forEach((item) => { map[item.id] = item.data(); });
+          setRevenueOverrides(map);
+        }
+      } catch (err) {
+        console.warn('loadRevenueOverrides error', err);
+      }
+    }
     async function loadProposedPlans() {
       if (!db || !isAdmin) return;
       const snapshot = await getDocs(query(collection(db, 'proposedPlans'), orderBy('createdAt', 'desc'), limit(100)));
@@ -1562,6 +1605,8 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
       loadClients();
       loadReservations();
       loadProposedPlans();
+      loadFinancialEntries();
+      loadRevenueOverrides();
     };
     if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
       usingIdle = true;
@@ -2054,6 +2099,11 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
 
   async function saveVideo(event) {
     event.preventDefault();
+    if (!videoForm.assignToAll && (!videoForm.assignedClientIds || videoForm.assignedClientIds.length === 0)) {
+      setVideoFailed(true);
+      setStatus(t('admin.videoSelectAtLeastOne', 'Select at least one client, or assign to all clients.'));
+      return;
+    }
     setTaskUploading('video', true);
     setVideoFailed(false);
     setStatus('');
@@ -2064,15 +2114,18 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
           title: videoForm.title,
           category: videoForm.category,
           duration: videoForm.duration,
-          packageId: videoForm.packageId,
+          assignToAll: videoForm.assignToAll,
+          assignedClientIds: videoForm.assignToAll ? [] : (videoForm.assignedClientIds || []),
           storagePath,
           createdAt: serverTimestamp()
         });
         setAdminVideos((current) => [
-          { id: docRef.id, title: videoForm.title, category: videoForm.category, duration: videoForm.duration, packageId: videoForm.packageId, storagePath },
+          { id: docRef.id, title: videoForm.title, category: videoForm.category, duration: videoForm.duration, assignToAll: videoForm.assignToAll, assignedClientIds: videoForm.assignedClientIds || [], storagePath },
           ...current
         ]);
       }
+      setVideoForm({ title: '', category: '', duration: '', file: null, assignToAll: true, assignedClientIds: [] });
+      setVideoClientSearch('');
       setStatus(t('admin.saved'));
     } catch (error) {
       setVideoFailed(true);
@@ -2087,6 +2140,186 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
     if (!window.confirm(t('admin.confirmDeleteVideo'))) return;
     await deleteDoc(doc(db, 'videos', video.id));
     setAdminVideos((current) => current.filter((item) => item.id !== video.id));
+  }
+
+  function cancelFinancialEdit() {
+    setFinancialEditId(null);
+    setFinancialEditForm({ clientName: '', amount: '', packageId: '', note: '', date: '', isTrial: false, removeUser: false, rowKey: null, source: null });
+  }
+
+  async function addManualRevenue(e) {
+    e.preventDefault();
+    if (!db) return;
+    setFinancialSaving(true);
+    try {
+      const amount = Number(financialAddForm.amount) || 0;
+      const clientName = financialAddForm.clientName.trim();
+      const packageId = financialAddForm.packageId.trim() || null;
+      const note = financialAddForm.note.trim() || null;
+      const isTrial = financialAddForm.isTrial;
+      const removeUser = financialAddForm.removeUser;
+      const dateValue = financialAddForm.date || new Date().toISOString().slice(0, 10);
+      const date = new Date(`${dateValue}T00:00:00`);
+      await addDoc(collection(db, 'revenueManual'), {
+        clientName,
+        amount,
+        packageId,
+        note,
+        date,
+        dateKey: dateValue,
+        isTrial,
+        removeUser,
+        createdAt: serverTimestamp(),
+        createdBy: 'admin'
+      });
+      setFinancialEntries((prev) => {
+        const rows = [{
+          id: `local-${Date.now()}`,
+          clientName, amount, packageId, note, date, dateKey: dateValue, isTrial, removeUser
+        }, ...prev];
+        return rows.sort((a, b) => (b.date instanceof Date ? b.date.getTime() : b.date?.seconds * 1000 || 0) - (a.date instanceof Date ? a.date.getTime() : a.date?.seconds * 1000 || 0));
+      });
+      setFinancialAddForm({ clientName: '', amount: '', packageId: '', note: '', date: new Date().toISOString().slice(0, 10), isTrial: false, removeUser: false });
+      setFinancialShowAdd(false);
+      setStatus(t('admin.saved'));
+    } catch (err) {
+      console.error('addManualRevenue error', err);
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setFinancialSaving(false);
+    }
+  }
+
+  async function removeManualRevenue(id) {
+    if (!db || !id) return;
+    if (!window.confirm(t('admin.confirmDeleteFinancial', 'Delete this financial record?'))) return;
+    try {
+      await deleteDoc(doc(db, 'revenueManual', id));
+      setFinancialEntries((prev) => prev.filter((e) => e.id !== id));
+    } catch (err) {
+      console.error('removeManualRevenue error', err);
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    }
+  }
+
+  async function toggleRemoveUser(id) {
+    if (!db || !id) return;
+    const entry = financialEntries.find((e) => e.id === id);
+    if (!entry) return;
+    const next = !entry.removeUser;
+    setFinancialEntries((prev) => prev.map((e) => e.id === id ? { ...e, removeUser: next } : e));
+    try {
+      await setDoc(doc(db, 'revenueManual', id), { removeUser: next, updatedAt: serverTimestamp() }, { merge: true });
+    } catch (err) {
+      console.error('toggleRemoveUser error', err);
+      setFinancialEntries((prev) => prev.map((e) => e.id === id ? { ...e, removeUser: entry.removeUser } : e));
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    }
+  }
+
+  // Any ledger row (client / reservation / manual) can be edited by the admin.
+  // For manual rows the change is written straight to `revenueManual`; for the
+  // auto-derived rows it is written to `revenueOverrides` keyed by the row key
+  // and layered on top of the derived values at render time.
+  async function saveRowOverride(row, form) {
+    if (!db || !row) return;
+    setFinancialSaving(true);
+    try {
+      const dateValue = form.date || new Date().toISOString().slice(0, 10);
+      const payload = {
+        clientName: (form.clientName || '').trim(),
+        amount: Number(form.amount) || 0,
+        packageId: (form.packageId || '').trim() || null,
+        dateValue,
+        isTrial: Boolean(form.isTrial),
+        note: (form.note || '').trim() || null,
+        updatedAt: serverTimestamp(),
+        updatedBy: 'admin'
+      };
+      if (row.source === 'manual' && row.id) {
+        const date = new Date(`${dateValue}T00:00:00`);
+        const updates = { clientName: payload.clientName, amount: payload.amount, packageId: payload.packageId, date, dateKey: dateValue, isTrial: payload.isTrial, note: payload.note, removeUser: Boolean(form.removeUser), updatedAt: serverTimestamp(), updatedBy: 'admin' };
+        await setDoc(doc(db, 'revenueManual', row.id), updates, { merge: true });
+        setFinancialEntries((prev) => prev.map((e) => e.id === row.id ? { ...e, ...updates } : e));
+      } else {
+        await setDoc(doc(db, 'revenueOverrides', row.key), payload, { merge: true });
+        setRevenueOverrides((prev) => ({ ...prev, [row.key]: { ...(prev[row.key] || {}), ...payload } }));
+      }
+      setFinancialEditId(null);
+      setFinancialEditForm({ clientName: '', amount: '', packageId: '', note: '', date: '', isTrial: false, removeUser: false, rowKey: null, source: null });
+      setStatus(t('admin.saved'));
+    } catch (err) {
+      console.error('saveRowOverride error', err);
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setFinancialSaving(false);
+    }
+  }
+
+  function startRowEdit(row) {
+    setFinancialEditId(row.key);
+    setFinancialEditForm({
+      clientName: row.clientName || '',
+      amount: String(row.amount ?? ''),
+      packageId: row.packageId || '',
+      note: row.note || '',
+      date: toDateInputValue(row.dateValue),
+      isTrial: Boolean(row.isTrial || row.status === 'trial'),
+      removeUser: Boolean(row.removeUser),
+      rowKey: row.key,
+      source: row.source
+    });
+  }
+
+  async function clearRowOverride(row) {
+    if (!db || !row || !revenueOverrides[row.key]) return;
+    try {
+      await deleteDoc(doc(db, 'revenueOverrides', row.key));
+      setRevenueOverrides((prev) => {
+        const next = { ...prev };
+        delete next[row.key];
+        return next;
+      });
+      setStatus(t('admin.saved'));
+    } catch (err) {
+      console.error('clearRowOverride error', err);
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    }
+  }
+
+  // Removing a ledger row. Manual rows are the admin's own data so we delete the
+  // document outright. Client / reservation rows come from live data, so instead
+  // we hide them with an override marker (reversible via "Restore").
+  async function removeLedgerRow(row) {
+    if (!db || !row) return;
+    if (row.source === 'manual' && row.id) {
+      await removeManualRevenue(row.id);
+      return;
+    }
+    if (!window.confirm(t('admin.financial.confirmHideRow', 'Remove this entry from the ledger? You can restore it later.'))) return;
+    setFinancialSaving(true);
+    try {
+      await setDoc(doc(db, 'revenueOverrides', row.key), { hidden: true, updatedAt: serverTimestamp(), updatedBy: 'admin' }, { merge: true });
+      setRevenueOverrides((prev) => ({ ...prev, [row.key]: { ...(prev[row.key] || {}), hidden: true } }));
+      setStatus(t('admin.saved'));
+    } catch (err) {
+      console.error('removeLedgerRow error', err);
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setFinancialSaving(false);
+    }
+  }
+
+  async function restoreLedgerRow(row) {
+    if (!db || !row || !revenueOverrides[row.key]) return;
+    try {
+      await setDoc(doc(db, 'revenueOverrides', row.key), { hidden: false, updatedAt: serverTimestamp() }, { merge: true });
+      setRevenueOverrides((prev) => ({ ...prev, [row.key]: { ...(prev[row.key] || {}), hidden: false } }));
+      setStatus(t('admin.saved'));
+    } catch (err) {
+      console.error('restoreLedgerRow error', err);
+      setStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    }
   }
 
   async function savePackage(event) {
@@ -2611,6 +2844,169 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
     ...clients.map((c) => ({ key: `client-${c.id}`, time: docTime(c), kind: 'client', title: `${t('admin.clientMgmt.title', 'Client Directory')}: ${c.displayName || c.email || t('admin.unknownClient')}`, body: `${c.subscriptionStatus || 'pending'}`, tab: 'clients', clientId: c.id }))
   ].sort((a, b) => b.time - a.time).slice(0, 5);
 
+  // Unified financial ledger: auto-includes every client purchase (from the
+  // client records + purchase history), every checkout reservation, and every
+  // manually-added revenue row. Admin edits to any row are stored in
+  // `revenueOverrides` (keyed by the stable row key) and applied on top.
+  //
+  // A checkout reservation and the client purchase it produces are the SAME
+  // payment, so a confirmed reservation is dropped when a matching client row
+  // exists. Reservations that are still pending/rejected are kept (shown) but
+  // never counted toward revenue.
+  const ledgerVisibleRows = (() => {
+    const toMs = (value) => {
+      if (!value) return 0;
+      if (typeof value === 'number') return value;
+      if (typeof value.seconds === 'number') return value.seconds * 1000;
+      const parsed = new Date(value).getTime();
+      return Number.isNaN(parsed) ? 0 : parsed;
+    };
+    const normKey = (value) => String(value || '').toLowerCase().replace(/\D/g, '') || String(value || '').toLowerCase().trim();
+    const applyOverride = (row) => {
+      const ov = revenueOverrides[row.key];
+      if (!ov) return row;
+      const overriddenTrial = ov.isTrial != null ? Boolean(ov.isTrial) : row.isTrial;
+      return {
+        ...row,
+        clientName: ov.clientName != null && ov.clientName !== '' ? ov.clientName : row.clientName,
+        amount: ov.amount != null ? Number(ov.amount) : row.amount,
+        packageId: ov.packageId != null && ov.packageId !== '' ? ov.packageId : row.packageId,
+        dateValue: ov.dateValue != null && ov.dateValue !== '' ? ov.dateValue : row.dateValue,
+        dateMs: ov.dateValue != null && ov.dateValue !== '' ? new Date(`${String(ov.dateValue).slice(0, 10)}T00:00:00`).getTime() : row.dateMs,
+        isTrial: overriddenTrial,
+        status: overriddenTrial ? 'trial' : (row.source === 'manual' ? 'manual' : row.status),
+        hidden: ov.hidden === true,
+        overridden: true
+      };
+    };
+    const rows = [];
+
+    // 1) Confirmed / historical purchases recorded on each client document.
+    clients.forEach((c) => {
+      const name = c.displayName || c.email || t('admin.unknownClient');
+      const snapshots = [];
+      if (c.purchaseSnapshot) snapshots.push(c.purchaseSnapshot);
+      if (Array.isArray(c.purchaseHistory)) snapshots.push(...c.purchaseHistory);
+      if (snapshots.length === 0 && (c.paidAmount != null || c.purchasedAt)) {
+        snapshots.push({
+          packageId: c.purchasedPackageId,
+          packageName: c.purchasedPackageName,
+          paidPrice: c.paidAmount,
+          originalPrice: c.purchasedOriginalPrice,
+          discountPercentage: c.purchaseDiscount,
+          subscriptionDate: c.purchasedAt
+        });
+      }
+      snapshots.forEach((snap, index) => {
+        const dateValue = snap.subscriptionDate || c.purchasedAt || c.createdAt;
+        rows.push(applyOverride({
+          key: `client-${c.id}-${index}`,
+          source: 'client',
+          clientId: c.id,
+          clientName: name,
+          email: c.email || '',
+          contact: c.phone || c.contact || '',
+          packageId: snap.packageId || c.purchasedPackageId || null,
+          packageName: snap.packageName || null,
+          amount: snap.paidPrice ?? c.paidAmount ?? 0,
+          dateValue,
+          dateMs: toMs(dateValue),
+          status: c.subscriptionStatus || 'active',
+          removable: true
+        }));
+      });
+    });
+
+    // 2) Checkout reservations. Drop confirmed ones already represented by a
+    // client purchase so the same payment is never shown or counted twice.
+    const clientIdentity = new Set(
+      rows.map((r) => `${normKey(r.email || r.contact)}|${r.packageId || ''}`)
+    );
+    reservations.forEach((r) => {
+      const snap = r.pricingSnapshot || {};
+      const amount = snap.paidPrice ?? r.paidPrice ?? r.customAmount ?? null;
+      const dateValue = snap.subscriptionDate || r.confirmedAt || r.createdAt;
+      const status = r.status || 'pending';
+      const identity = `${normKey(r.contact || snap.email)}|${snap.packageId || r.packageId || ''}`;
+      const confirmed = status === 'confirmed' || status === 'approved' || status === 'active';
+      if (confirmed && clientIdentity.has(identity)) return;
+      rows.push(applyOverride({
+        key: `res-${r.id}`,
+        source: 'reservation',
+        clientName: r.name || r.contact || t('admin.unknownClient'),
+        email: r.contact || '',
+        contact: r.contact || '',
+        packageId: snap.packageId || r.packageId || null,
+        packageName: snap.packageName || null,
+        amount: amount ?? 0,
+        dateValue,
+        dateMs: toMs(dateValue),
+        status,
+        removable: true
+      }));
+    });
+
+    // 3) Manual revenue entries.
+    financialEntries.forEach((e) => {
+      const dateValue = e.date || e.dateKey || e.createdAt;
+      rows.push(applyOverride({
+        key: `manual-${e.id}`,
+        id: e.id,
+        source: 'manual',
+        clientName: e.clientName || t('admin.unknownClient'),
+        email: '',
+        packageId: e.packageId || null,
+        packageName: null,
+        amount: Number(e.amount) || 0,
+        dateValue,
+        dateMs: toMs(dateValue),
+        status: e.isTrial ? 'trial' : 'manual',
+        isTrial: !!e.isTrial,
+        removeUser: !!e.removeUser,
+        note: e.note || '',
+        removable: true
+      }));
+    });
+
+    // Dedupe accidental repeat subscriptions: same client + package -> keep the
+    // single latest (newest) entry so totals aren't inflated by mistakes.
+    const deduped = [];
+    const bestByKey = new Map();
+    rows.forEach((row) => {
+      if (row.source === 'manual') {
+        deduped.push(row);
+        return;
+      }
+      const identity = `${normKey(row.email || row.contact || row.clientName)}|${row.packageId || ''}`;
+      const prev = bestByKey.get(identity);
+      if (!prev || row.dateMs > prev.dateMs) bestByKey.set(identity, row);
+    });
+    bestByKey.forEach((row) => deduped.push(row));
+
+    return deduped.sort((a, b) => b.dateMs - a.dateMs);
+  })();
+
+  // Rows removed by the admin are hidden from the ledger (kept in overrides so
+  // they can be restored). `ledgerRows` excludes them; `ledgerHiddenRows` holds
+  // them for the "show removed" view.
+  const ledgerRows = ledgerVisibleRows.filter((row) => !row.hidden);
+  const ledgerHiddenRows = ledgerVisibleRows.filter((row) => row.hidden);
+
+  const filteredLedgerRows = ledgerRows.filter((row) => {
+    const term = ledgerSearch.toLowerCase().trim();
+    if (!term) return true;
+    const haystack = `${row.clientName || ''} ${row.email || ''} ${row.packageId || ''} ${row.status || ''}`.toLowerCase();
+    return haystack.includes(term);
+  });
+
+  // A row counts toward revenue only when it is genuinely a paid entry: not a
+  // trial and not a still-pending or rejected reservation.
+  const isPaidRow = (row) => !row.isTrial && row.status !== 'trial' && row.status !== 'pending' && row.status !== 'rejected';
+  const ledgerTotal = ledgerRows.reduce((sum, row) => sum + (isPaidRow(row) ? Number(row.amount) || 0 : 0), 0);
+  const paidRows = ledgerRows.filter(isPaidRow);
+  const ledgerPaidCount = paidRows.length;
+  const ledgerTrialCount = ledgerRows.filter((row) => row.isTrial || row.status === 'trial').length;
+
   const [notifications, setNotifications] = useState([]);
   const [readNotificationIds, setReadNotificationIds] = useState(() => {
     try {
@@ -2802,6 +3198,259 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
               </div>
             </div>
           </div>
+
+          {/* FINANCIAL LEDGER — all payments, clients & manual entries (auto-registered) */}
+          <section className="tool-panel wide">
+            <div className="panel-title flex-between">
+              <div className="flex-title">
+                <CircleDollarSign size={20} />
+                <h2>{t('admin.financial.title', 'Financial Transactions')}</h2>
+              </div>
+              <div className="result-slot-actions">
+                <input
+                  type="search"
+                  value={ledgerSearch}
+                  onChange={(e) => setLedgerSearch(e.target.value)}
+                  placeholder={t('admin.financial.search', 'Search client, package, status…')}
+                  style={{ minWidth: '220px' }}
+                />
+                <button type="button" className="primary-action compact" onClick={() => setFinancialShowAdd((v) => !v)}>
+                  <Plus size={16} /> {t('admin.financial.addRecord', 'Add Record')}
+                </button>
+                {ledgerHiddenRows.length > 0 && (
+                  <button type="button" className="text-button" onClick={() => setFinancialShowHidden((v) => !v)}>
+                    {financialShowHidden
+                      ? t('admin.financial.hideRemoved', 'Hide removed')
+                      : `${t('admin.financial.showRemoved', 'Show removed')} (${ledgerHiddenRows.length})`}
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="admin-hint">{t('admin.financial.ledgerHint', 'Every client purchase, checkout payment, and manual entry — newest first. New clients and payments are added automatically. Trial accounts are excluded from the total.')}</p>
+
+            <div className="ledger-summary">
+              <div className="ledger-stat">
+                <span className="ledger-stat-label">{t('admin.financial.totalRecords', 'Total Records')}</span>
+                <span className="ledger-stat-value">{ledgerRows.length}</span>
+              </div>
+              <div className="ledger-stat">
+                <span className="ledger-stat-label">{t('admin.financial.paidClients', 'Paid Clients')}</span>
+                <span className="ledger-stat-value">{ledgerPaidCount}</span>
+              </div>
+              <div className="ledger-stat highlighted">
+                <span className="ledger-stat-label">{t('admin.financial.totalAmount', 'Total Amount')}</span>
+                <span className="ledger-stat-value">{formatEgp(ledgerTotal, language)}</span>
+              </div>
+              <div className="ledger-stat trial">
+                <span className="ledger-stat-label">{t('admin.financial.trialCount', 'Trial Accounts')}</span>
+                <span className="ledger-stat-value">{ledgerTrialCount}</span>
+              </div>
+            </div>
+
+            {financialShowAdd && (
+              <form className="admin-form" onSubmit={addManualRevenue} style={{ marginTop: '1rem', marginBottom: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem' }}>
+                  <label>
+                    {t('admin.financial.clientName', 'Client Name')}
+                    <input value={financialAddForm.clientName} onChange={(e) => setFinancialAddForm({ ...financialAddForm, clientName: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('admin.financial.amount', 'Amount (EGP)')}
+                    <input type="number" min={0} value={financialAddForm.amount} onChange={(e) => setFinancialAddForm({ ...financialAddForm, amount: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('admin.financial.package', 'Package')}
+                    <select value={financialAddForm.packageId} onChange={(e) => setFinancialAddForm({ ...financialAddForm, packageId: e.target.value })}>
+                      <option value="">{t('admin.financial.packageNone', 'None')}</option>
+                      {packages.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>{getPackageText(t, pkg.id, overrides, language).name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {t('admin.financial.date', 'Date')}
+                    <input type="date" value={financialAddForm.date} onChange={(e) => setFinancialAddForm({ ...financialAddForm, date: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('admin.financial.note', 'Note')}
+                    <input value={financialAddForm.note} onChange={(e) => setFinancialAddForm({ ...financialAddForm, note: e.target.value })} />
+                  </label>
+                </div>
+                <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem' }}>
+                  <button className="primary-action compact" type="submit" disabled={financialSaving}>
+                    {financialSaving ? t('admin.uploading', 'Saving...') : t('admin.financial.saveRecord', 'Save Record')}
+                  </button>
+                  <button className="text-button" type="button" onClick={() => setFinancialShowAdd(false)}>{t('admin.cancel', 'Cancel')}</button>
+                </div>
+              </form>
+            )}
+
+            {financialEditId && (
+              <form onSubmit={(e) => { e.preventDefault(); const row = ledgerRows.find((r) => r.key === financialEditId); if (row) saveRowOverride(row, financialEditForm); }} style={{ marginTop: '1rem', marginBottom: '1rem', border: '1px solid var(--line)', padding: '1rem', borderRadius: '8px', background: 'var(--panel)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem' }}>
+                  <label>
+                    {t('admin.financial.clientName', 'Client Name')}
+                    <input value={financialEditForm.clientName} onChange={(e) => setFinancialEditForm({ ...financialEditForm, clientName: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('admin.financial.amount', 'Amount (EGP)')}
+                    <input type="number" min={0} value={financialEditForm.amount} onChange={(e) => setFinancialEditForm({ ...financialEditForm, amount: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('admin.financial.package', 'Package')}
+                    <select value={financialEditForm.packageId} onChange={(e) => setFinancialEditForm({ ...financialEditForm, packageId: e.target.value })}>
+                      <option value="">{t('admin.financial.packageNone', 'None')}</option>
+                      {packages.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>{getPackageText(t, pkg.id, overrides, language).name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {t('admin.financial.date', 'Date')}
+                    <input type="date" value={financialEditForm.date} onChange={(e) => setFinancialEditForm({ ...financialEditForm, date: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('admin.financial.note', 'Note')}
+                    <input value={financialEditForm.note} onChange={(e) => setFinancialEditForm({ ...financialEditForm, note: e.target.value })} />
+                  </label>
+                </div>
+                <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem' }}>
+                  <button className="primary-action compact" type="submit" disabled={financialSaving}>
+                    {financialSaving ? t('admin.uploading', 'Saving...') : t('admin.financial.saveChanges', 'Save Changes')}
+                  </button>
+                  <button className="text-button" type="button" onClick={cancelFinancialEdit}>{t('admin.cancel', 'Cancel')}</button>
+                </div>
+              </form>
+            )}
+
+            <div className="ledger-table-wrap">
+              <table className="ledger-table">
+                <thead>
+                  <tr>
+                    <th className="col-client">{t('admin.financial.colClient', 'Client')}</th>
+                    <th className="col-package">{t('admin.financial.colPackage', 'Package')}</th>
+                    <th className="col-amount">{t('admin.financial.colAmount', 'Amount')}</th>
+                    <th className="col-date">{t('admin.financial.colDate', 'Date')}</th>
+                    <th className="col-status">{t('admin.financial.colStatus', 'Status')}</th>
+                    <th className="col-actions">{t('admin.financial.colActions', 'Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredLedgerRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="ledger-empty">{t('admin.financial.noRecords', 'No financial records yet.')}</td>
+                    </tr>
+                  ) : (
+                    filteredLedgerRows.map((row) => {
+                      const initials = (row.clientName || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+                      const isTrial = row.isTrial || row.status === 'trial';
+                      const isPending = row.status === 'pending';
+                      const isRejected = row.status === 'rejected';
+                      return (
+                        <tr key={row.key} className={isTrial ? 'ledger-row-trial' : ''}>
+                          <td className="col-client">
+                            <div className="ledger-client">
+                              <span className={`ledger-avatar${isTrial ? ' is-trial' : ''}`}>{initials || '?'}</span>
+                              <div className="ledger-client-info">
+                                <span className="ledger-client-name">{row.clientName}</span>
+                                <span className="ledger-client-meta">
+                                  {row.email ? <span>{row.email}</span> : null}
+                                  {row.source === 'reservation' && <span className="ledger-tag checkout">{t('admin.financial.fromCheckout', 'checkout')}</span>}
+                                  {row.source === 'manual' && <span className="ledger-tag manual">{t('admin.financial.manualTag', 'manual')}</span>}
+                                  {row.overridden && <span className="ledger-tag edited">{t('admin.financial.editedTag', 'edited')}</span>}
+                                  {row.removeUser && <span className="ledger-tag">{t('admin.financial.userRemoved', 'user removed')}</span>}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="col-package">{row.packageId ? getPackageText(t, row.packageId, overrides, language).name : t('admin.financial.packageNone', 'None')}</td>
+                          <td className="col-amount">
+                            <span className={isTrial || isPending ? 'ledger-amount muted' : 'ledger-amount'}>{formatEgp(Number(row.amount) || 0, language)}</span>
+                          </td>
+                          <td className="col-date">{row.dateMs ? new Date(row.dateMs).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US') : '—'}</td>
+                          <td className="col-status">
+                            {isTrial ? (
+                              <span className="subscription-pill rejected ledger-pill">{t('admin.financial.trial', 'Trial')}</span>
+                            ) : isPending ? (
+                              <span className="subscription-pill ledger-pill">{t('admin.financial.pending', 'Pending')}</span>
+                            ) : isRejected ? (
+                              <span className="subscription-pill rejected ledger-pill">{t('admin.financial.rejected', 'Rejected')}</span>
+                            ) : (
+                              <span className="subscription-pill active ledger-pill">{t('admin.financial.paid', 'Paid')}</span>
+                            )}
+                          </td>
+                          <td className="col-actions">
+                            <div className="ledger-actions">
+                              {row.overridden && (
+                                <button className="icon-button" type="button" onClick={() => clearRowOverride(row)} title={t('admin.financial.resetOverride', 'Reset to original')}>
+                                  <RotateCcw size={14} />
+                                </button>
+                              )}
+                              <button className="icon-button" type="button" onClick={() => { startRowEdit(row); setFinancialShowAdd(false); }} title={t('admin.edit')}>
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                className="icon-button"
+                                type="button"
+                                onClick={() => saveRowOverride(row, { clientName: row.clientName, amount: row.amount, packageId: row.packageId || '', date: toDateInputValue(row.dateValue), isTrial: !isTrial, note: row.note || '', removeUser: !!row.removeUser })}
+                                title={isTrial ? t('admin.financial.markPaid', 'Mark as Paid') : t('admin.financial.markTrial', 'Mark as Trial')}
+                              >
+                                {isTrial ? <Check size={14} /> : <Minus size={14} />}
+                              </button>
+                              {row.source === 'manual' && row.id ? (
+                                <button className="icon-button" type="button" onClick={() => toggleRemoveUser(row.id)} title={row.removeUser ? t('admin.financial.restoreUser', 'Restore User') : t('admin.financial.removeUserFromRecord', 'Remove User from Record')}>
+                                  {row.removeUser ? <UserRound size={14} /> : <X size={14} />}
+                                </button>
+                              ) : null}
+                              <button className="icon-button danger" type="button" onClick={() => removeLedgerRow(row)} title={t('admin.financial.delete', 'Delete')}>
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                  {financialShowHidden && ledgerHiddenRows.map((row) => {
+                    const initials = (row.clientName || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+                    return (
+                      <tr key={row.key} className="ledger-row-hidden">
+                        <td className="col-client">
+                          <div className="ledger-client">
+                            <span className="ledger-avatar is-hidden">{initials || '?'}</span>
+                            <div className="ledger-client-info">
+                              <span className="ledger-client-name">{row.clientName}</span>
+                              <span className="ledger-client-meta">
+                                {row.email ? <span>{row.email}</span> : null}
+                                {row.source === 'reservation' && <span className="ledger-tag checkout">{t('admin.financial.fromCheckout', 'checkout')}</span>}
+                                {row.source === 'manual' && <span className="ledger-tag manual">{t('admin.financial.manualTag', 'manual')}</span>}
+                                <span className="ledger-tag removed">{t('admin.financial.removedTag', 'removed')}</span>
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="col-package">{row.packageId ? getPackageText(t, row.packageId, overrides, language).name : t('admin.financial.packageNone', 'None')}</td>
+                        <td className="col-amount">
+                          <span className="ledger-amount muted">{formatEgp(Number(row.amount) || 0, language)}</span>
+                        </td>
+                        <td className="col-date">{row.dateMs ? new Date(row.dateMs).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US') : '—'}</td>
+                        <td className="col-status">
+                          <span className="subscription-pill rejected ledger-pill">{t('admin.financial.removedTag', 'removed')}</span>
+                        </td>
+                        <td className="col-actions">
+                          <div className="ledger-actions">
+                            <button className="icon-button" type="button" onClick={() => restoreLedgerRow(row)} title={t('admin.financial.restoreRow', 'Restore entry')}>
+                              <RotateCcw size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
           <section className="tool-panel wide">
             <div className="panel-title">
@@ -4323,16 +4972,96 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
                 {t('admin.duration')}
                 <input placeholder={t('admin.durationPlaceholder')} value={videoForm.duration} onChange={(event) => setVideoForm({ ...videoForm, duration: event.target.value })} required />
               </label>
-              <label>
-                {t('admin.package')}
-                <select value={videoForm.packageId} onChange={(event) => setVideoForm({ ...videoForm, packageId: event.target.value })}>
-                  {packages.map((pkg) => (
-                    <option key={pkg.id} value={pkg.id}>
-                      {getPackageText(t, pkg.id, overrides, language).name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="video-assign">
+                <div className="video-assign-head">
+                  <span className="video-assign-label">{t('admin.videoAssignTo', 'Assign to')}</span>
+                  <div className="video-assign-modes" role="radiogroup" aria-label={t('admin.videoAssignTo', 'Assign to')}>
+                    <button
+                      type="button"
+                      className={videoForm.assignToAll ? 'segmented active' : 'segmented'}
+                      onClick={() => setVideoForm({ ...videoForm, assignToAll: true, assignedClientIds: [] })}
+                    >
+                      <Globe2 size={14} /> {t('admin.videoAllClients', 'All clients')}
+                    </button>
+                    <button
+                      type="button"
+                      className={!videoForm.assignToAll ? 'segmented active' : 'segmented'}
+                      onClick={() => setVideoForm({ ...videoForm, assignToAll: false })}
+                    >
+                      <UserRound size={14} /> {t('admin.videoSpecificClients', 'Specific clients')}
+                    </button>
+                  </div>
+                </div>
+
+                {!videoForm.assignToAll && (
+                  <div className="video-client-picker">
+                    <div className="video-client-picker-tools">
+                      <input
+                        type="search"
+                        value={videoClientSearch}
+                        onChange={(e) => setVideoClientSearch(e.target.value)}
+                        placeholder={t('admin.videoSearchClients', 'Search clients…')}
+                      />
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          const visibleIds = clients
+                            .filter((c) => `${c.displayName || ''} ${c.email || ''}`.toLowerCase().includes(videoClientSearch.toLowerCase().trim()))
+                            .map((c) => c.id);
+                          const allSelected = visibleIds.every((id) => videoForm.assignedClientIds.includes(id));
+                          setVideoForm((prev) => ({
+                            ...prev,
+                            assignedClientIds: allSelected
+                              ? prev.assignedClientIds.filter((id) => !visibleIds.includes(id))
+                              : Array.from(new Set([...prev.assignedClientIds, ...visibleIds]))
+                          }));
+                        }}
+                      >
+                        {t('admin.videoSelectAllVisible', 'Select all shown')}
+                      </button>
+                      {videoForm.assignedClientIds.length > 0 && (
+                        <button type="button" className="text-button" onClick={() => setVideoForm({ ...videoForm, assignedClientIds: [] })}>
+                          {t('admin.clear', 'Clear')}
+                        </button>
+                      )}
+                    </div>
+                    <div className="video-client-list">
+                      {clients
+                        .filter((c) => `${c.displayName || ''} ${c.email || ''}`.toLowerCase().includes(videoClientSearch.toLowerCase().trim()))
+                        .map((c) => {
+                          const checked = videoForm.assignedClientIds.includes(c.id);
+                          const initial = (c.displayName || c.email || '?').trim().charAt(0).toUpperCase();
+                          return (
+                            <label key={c.id} className={checked ? 'video-client-item checked' : 'video-client-item'}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => setVideoForm((prev) => ({
+                                  ...prev,
+                                  assignedClientIds: checked
+                                    ? prev.assignedClientIds.filter((id) => id !== c.id)
+                                    : [...prev.assignedClientIds, c.id]
+                                }))}
+                              />
+                              <span className="video-client-avatar">{initial}</span>
+                              <span className="video-client-text">
+                                <span className="video-client-name">{c.displayName || c.email || c.id}</span>
+                                {c.email ? <span className="video-client-email">{c.email}</span> : null}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      {clients.length === 0 && (
+                        <p className="admin-hint">{t('admin.videoNoClients', 'No clients yet.')}</p>
+                      )}
+                    </div>
+                    <p className="admin-hint">
+                      {t('admin.videoSelectedCount', 'Selected')}: <strong>{videoForm.assignedClientIds.length}</strong>
+                    </p>
+                  </div>
+                )}
+              </div>
               <label>
                 {t('admin.videoFile')}
                 <input type="file" accept="video/*" onChange={(event) => setVideoForm({ ...videoForm, file: event.target.files?.[0] })} required />
@@ -4346,19 +5075,33 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
             </form>
             {adminVideos.length > 0 && (
               <div className="client-list admin-video-list" style={{ marginTop: '1.5rem' }}>
-                {adminVideos.map((video) => (
-                  <article key={video.id} className="client-row">
-                    <div>
-                      <strong>{video.title}</strong>
-                      <span>
-                        {video.category} · {video.duration} · {getPackageText(t, video.packageId, overrides, language).name}
-                      </span>
-                    </div>
-                    <button className="icon-button danger" type="button" onClick={() => deleteVideo(video)} title={t('admin.deleteVideo')}>
-                      <Trash2 size={16} />
-                    </button>
-                  </article>
-                ))}
+                {adminVideos.map((video) => {
+                  const assignedNames = video.assignToAll
+                    ? []
+                    : (video.assignedClientIds || [])
+                        .map((id) => clients.find((c) => c.id === id))
+                        .filter(Boolean)
+                        .map((c) => c.displayName || c.email || c.id);
+                  return (
+                    <article key={video.id} className="client-row">
+                      <div className="admin-video-info">
+                        <strong>{video.title}</strong>
+                        <span>{video.category} · {video.duration}</span>
+                        <span className={`video-assign-badge${video.assignToAll ? ' all' : ''}`}>
+                          {video.assignToAll
+                            ? <><Globe2 size={12} /> {t('admin.videoAllClients', 'All clients')}</>
+                            : <><UserRound size={12} /> {assignedNames.length} {t('admin.videoClients', 'clients')}</>}
+                        </span>
+                        {!video.assignToAll && assignedNames.length > 0 && (
+                          <span className="admin-video-assigned" title={assignedNames.join(', ')}>{assignedNames.join(', ')}</span>
+                        )}
+                      </div>
+                      <button className="icon-button danger" type="button" onClick={() => deleteVideo(video)} title={t('admin.deleteVideo')}>
+                        <Trash2 size={16} />
+                      </button>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>

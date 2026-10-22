@@ -19,7 +19,17 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
   const subscriptionExpired = !isAdmin && isSubscriptionExpired(profile);
   const hadPriorSubscription = Boolean(profile?.purchasedPackageId || profile?.purchaseSnapshot);
   const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
-  const videos = isAdmin ? allVideos : allVideos.filter((video) => !video.packageId || video.packageId === profile?.packageId);
+  // Video visibility:
+  //  - assignToAll: true  -> every client
+  //  - assignedClientIds  -> only the listed clients
+  //  - legacy docs (no assignment fields) fall back to the old packageId match
+  const videos = isAdmin ? allVideos : allVideos.filter((video) => {
+    if (video.assignToAll) return true;
+    if (Array.isArray(video.assignedClientIds)) {
+      return user?.uid ? video.assignedClientIds.includes(user.uid) : false;
+    }
+    return !video.packageId || video.packageId === profile?.packageId;
+  });
   const [internalTab, setInternalTab] = useState('overview');
   const activeTab = propActiveTab !== undefined ? propActiveTab : internalTab;
   const setActiveTab = propSetActiveTab !== undefined ? propSetActiveTab : setInternalTab;

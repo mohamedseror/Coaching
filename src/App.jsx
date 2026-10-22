@@ -17,7 +17,7 @@ import AnimatedBackground from './components/AnimatedBackground.jsx';
 
 import { NotificationBell } from './components/NotificationBell.jsx';
 
-import { formatEgp, getPackageText, parseRoute, buildRoutePath, timestampToMillis, getPackageDurationMonths, getPackageDurationText, isPackageActive, getActivePackagePromotion, getPackageFriendsOffer, getPromotionCopy, getFriendsOfferCopy, OfferCountdown, OfferSubscriberProgress, createPackageSnapshot } from './lib/appHelpers.jsx';
+import { formatEgp, getPackageText, parseRoute, buildRoutePath, timestampToMillis, getPackageDurationMonths, getPackageDurationText, isPackageActive, getActivePackagePromotion, getPackageFriendsOffer, getPromotionCopy, getFriendsOfferCopy, OfferCountdown, OfferSubscriberProgress, createPackageSnapshot, isSubscriptionExpired } from './lib/appHelpers.jsx';
 import { Modal, EmMark, Hero, About, Packages, Gallery, Reveal } from './components/shared.jsx';
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel.jsx'));
@@ -494,6 +494,10 @@ function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPa
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  // "Already on a plan" guard. blockState: 'loading' | 'none' | 'active' | 'pending'
+  const [blockState, setBlockState] = useState('loading');
+  const [planChangeRequesting, setPlanChangeRequesting] = useState(false);
+  const [planChangeSent, setPlanChangeSent] = useState(false);
   const availablePackages = packages.filter((pkg) => isPackageActive(pkg, overrides));
   const checkoutPackages = availablePackages.length > 0 ? availablePackages : packages;
   const currentPackage = checkoutPackages.find((pkg) => pkg.id === selectedPackage) || checkoutPackages[0] || packages[1];
@@ -538,6 +542,68 @@ function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPa
     };
   }, [user?.uid, phone]);
 
+  // "Already on a plan" guard: a client who has an active subscription or a
+  // receipt awaiting review cannot start a new checkout. Once the plan is
+  // expired (or paused and past its end), they may renew normally.
+  useEffect(() => {
+    if (!db || !user?.uid) {
+      setBlockState('none');
+      return undefined;
+    }
+    let active = true;
+    const activePlan = profile?.subscriptionStatus === 'active' && !isSubscriptionExpired({
+      purchasedAt: profile?.purchasedAt,
+      purchasedPackageDurationMonths: profile?.purchasedPackageDurationMonths
+    });
+    (async () => {
+      try {
+        const snap = await getDocs(query(collection(db, 'checkoutReservations'), where('userId', '==', user.uid)));
+        let hasPending = false;
+        snap.forEach((item) => {
+          if ((item.data() || {}).status === 'pending') hasPending = true;
+        });
+        if (!active) return;
+        if (hasPending) setBlockState('pending');
+        else if (activePlan) setBlockState('active');
+        else setBlockState('none');
+      } catch {
+        if (!active) return;
+        // Fail safe toward "active" if we cannot verify and the profile shows an
+        // active plan; otherwise allow checkout.
+        setBlockState(activePlan ? 'active' : 'none');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user?.uid, profile?.subscriptionStatus, profile?.purchasedAt, profile?.purchasedPackageDurationMonths]);
+
+  // Client asks to change plan: notify the admin instead of starting a checkout.
+  async function requestPlanChange() {
+    if (!user?.uid || planChangeRequesting) return;
+    setPlanChangeRequesting(true);
+    try {
+      const desiredId = selectedPackageId;
+      const desiredText = getPackageText(t, desiredId, overrides, language);
+      await createNotification({
+        id: `plan_change_${user.uid}_${Date.now()}`,
+        type: 'plan_change',
+        title: 'Plan Change Request',
+        body: `${name || profile?.displayName || user.email || 'Client'} is already on a plan and requested to change to ${desiredText.name} (${desiredId.toUpperCase()}). Current: ${(profile?.purchasedPackageName || profile?.purchasedPackageId || '—')}.`,
+        recipientType: 'admin',
+        priority: 'high',
+        actionType: 'nav_tab',
+        actionTarget: 'clients',
+        createdBy: user.uid
+      });
+      setPlanChangeSent(true);
+    } catch {
+      setSubmitError(t('checkout.submitError'));
+    } finally {
+      setPlanChangeRequesting(false);
+    }
+  }
+
   async function submitReservation(event) {
     event.preventDefault();
     setStatus('');
@@ -556,9 +622,13 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
     try {
       if (!db) throw new Error(t('checkout.notConfigured'));
 
-      // Idempotency guard (rate limiting): one pending review at a time, checked
-      // BEFORE the receipt upload so spam attempts cost nothing. Renewals pass
-      // naturally because expired users have no pending reservation.
+      // Idempotency guard (rate limiting): a client with an active plan or one
+      // pending review cannot submit again. Checked BEFORE the receipt upload
+      // so spam attempts cost nothing. Expired users pass (renewal).
+      if (blockState === 'active' || blockState === 'pending') {
+        setSubmitError(blockState === 'pending' ? t('checkout.alreadyPending') : t('checkout.alreadyOnPlanBody'));
+        return;
+      }
       if (user?.uid) {
         try {
           const existing = await getDocs(query(collection(db, 'checkoutReservations'), where('userId', '==', user.uid)));
@@ -566,8 +636,15 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
           existing.forEach((item) => {
             if ((item.data() || {}).status === 'pending') hasPending = true;
           });
+          const planActive = profile?.subscriptionStatus === 'active' && !isSubscriptionExpired(profile);
           if (hasPending) {
+            setBlockState('pending');
             setSubmitError(t('checkout.alreadyPending'));
+            return;
+          }
+          if (planActive) {
+            setBlockState('active');
+            setSubmitError(t('checkout.alreadyOnPlanBody'));
             return;
           }
         } catch {
@@ -646,7 +723,31 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
         </div>
       </div>
 
-      {!submitted ? (
+      {blockState === 'active' || blockState === 'pending' ? (
+        <div className="plan-guard">
+          <div className="plan-guard-icon"><Lock size={26} /></div>
+          <h3>{t('checkout.alreadyOnPlanTitle', 'You already have a plan')}</h3>
+          <p>
+            {blockState === 'pending'
+              ? t('checkout.alreadyOnPlanPending', 'Your payment is under review. You cannot submit another purchase until this one is resolved.')
+              : t('checkout.alreadyOnPlanBody', 'You are currently on a plan. You can subscribe again once your current plan expires.')}
+          </p>
+          <p className="plan-guard-current">
+            {t('checkout.currentPlan', 'Current plan')}: <strong>{profile?.purchasedPackageName || profile?.purchasedPackageId || '—'}</strong>
+          </p>
+          {planChangeSent ? (
+            <p className="form-status">{t('checkout.planChangeSent', 'Your change request was sent. The coach will contact you.')}</p>
+          ) : (
+            <button className="primary-action" type="button" onClick={requestPlanChange} disabled={planChangeRequesting}>
+              <MessageCircle size={16} /> {planChangeRequesting ? t('checkout.processing', 'Processing…') : t('checkout.requestPlanChange', 'Request a plan change')}
+            </button>
+          )}
+          <p className="checkout-followup">{t('checkout.planChangeHint', 'Want to switch packages now? Send a request and the coach will reach out.')}</p>
+          <button className="switch-button" type="button" onClick={onClose}>
+            {t('checkout.close', 'Close')}
+          </button>
+        </div>
+      ) : !submitted ? (
         <form className="checkout-form" onSubmit={submitReservation}>
           <label>
             {t('checkout.selected')}

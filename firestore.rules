@@ -132,6 +132,16 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /revenueManual/{entryId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /revenueOverrides/{overrideId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
     match /nutritionPlans/{planId} {
       allow read: if isAdmin() || (signedIn() && planId == request.auth.uid && hasApprovedSubscription());
       allow create: if isAdmin();
