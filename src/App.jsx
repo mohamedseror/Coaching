@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Check, CircleDollarSign, Globe2, LayoutDashboard, Lock, LogIn, LogOut, Menu, MessageCircle, Mail, Moon, Shield, Sun, UserRound, X, Smartphone } from 'lucide-react';
+import { Check, CircleDollarSign, Globe2, LayoutDashboard, Lock, LogIn, LogOut, Menu, MessageCircle, Mail, Moon, Shield, Sun, UserRound, X, Smartphone, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
 
@@ -7,9 +7,10 @@ import { addDoc, collection, db, getDocs, hasFirebaseConfig, query, serverTimest
 import { uploadToCloudinary } from './cloudinary.js';
 
 import { contactInfo, packages, paymentDetails, paymentMethods } from './data/content.js';
-import { useCMSContent, usePackageOverrides } from './hooks/useFirestoreCollection.js';
+import { usePackageOverrides } from './hooks/useFirestoreCollection.js';
 
 import { createNotification } from './hooks/useNotifications.js';
+import { useHeaderVisibility } from './hooks/useHeaderVisibility.js';
 
 import { PhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
@@ -21,6 +22,7 @@ import { formatEgp, getPackageText, parseRoute, buildRoutePath, timestampToMilli
 import { Modal, EmMark, Hero, About, Packages, Gallery, Reveal } from './components/shared.jsx';
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel.jsx'));
+const Legal = lazy(() => import('./pages/Legal.jsx'));
 function App() {
   const { t, language, dir, setLanguage } = useLanguage();
   const { user, profile, isAdmin, loading: authLoading, logout } = useAuth();
@@ -33,6 +35,10 @@ function App() {
     const route = parseRoute(window.location.pathname);
     return route.view === 'admin' ? route.tab : 'overview';
   });
+  const [legalTab, setLegalTab] = useState(() => {
+    const route = parseRoute(window.location.pathname);
+    return route.view === 'legal' ? route.tab : 'privacy';
+  });
   const [routeNotFound, setRouteNotFound] = useState(() => parseRoute(window.location.pathname).notFound);
   const [theme, setTheme] = useState(() => {
     const stored = localStorage.getItem('elevate-theme');
@@ -44,7 +50,6 @@ function App() {
   const [pendingCheckout, setPendingCheckout] = useState(null);
   const [activeSection, setActiveSection] = useState('home');
   const { overrides: packageOverrides, pricesLoading: packagePricesLoading } = usePackageOverrides();
-  const { images: cmsImages } = useCMSContent();
 
   useEffect(() => {
     if (view !== 'home') return undefined;
@@ -76,10 +81,10 @@ function App() {
   // notification deep-links and inner tab bars, with no per-site changes).
   useEffect(() => {
     if (routeNotFound) return undefined;
-    const path = buildRoutePath(view, view === 'dashboard' ? dashboardTab : view === 'admin' ? adminTab : null);
+    const path = buildRoutePath(view, view === 'dashboard' ? dashboardTab : view === 'admin' ? adminTab : view === 'legal' ? legalTab : null);
     if (window.location.pathname !== path) window.history.pushState(null, '', path);
     return undefined;
-  }, [view, dashboardTab, adminTab, routeNotFound]);
+  }, [view, dashboardTab, adminTab, legalTab, routeNotFound]);
 
   // Browser back/forward buttons feed the URL back into view state.
   useEffect(() => {
@@ -89,6 +94,7 @@ function App() {
       setView(route.view);
       if (route.view === 'dashboard') setDashboardTab(route.tab);
       if (route.view === 'admin') setAdminTab(route.tab);
+      if (route.view === 'legal') setLegalTab(route.tab);
       window.scrollTo(0, 0);
     };
     window.addEventListener('popstate', onPopState);
@@ -102,8 +108,10 @@ function App() {
         ? 'Dashboard · Elevate with Malek'
         : view === 'admin'
           ? 'Admin · Elevate with Malek'
-          : 'Elevate with Malek';
-  }, [view, routeNotFound]);
+          : view === 'legal'
+            ? `${legalTab === 'privacy' ? 'Privacy Policy' : legalTab === 'terms' ? 'Terms of Service' : 'Refund Policy'} · Elevate with Malek`
+            : 'Elevate with Malek';
+  }, [view, routeNotFound, legalTab]);
 
   const goTo = (target) => {
     if (target === 'dashboard' && !user) {
@@ -161,6 +169,10 @@ function App() {
             </button>
           </div>
         </main>
+      ) : view === 'legal' ? (
+        <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('admin.loading')}</p></div></main>}>
+          <Legal type={legalTab} language={language} onBack={() => { setRouteNotFound(false); goTo('home'); }} t={t} />
+        </Suspense>
       ) : view === 'dashboard' ? (
         authLoading ? (
           <main className="section">
@@ -201,12 +213,12 @@ function App() {
             </div>
           </main>
         ) : (
-          <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('admin.loading')}</p></div></main>}><AdminPanel cmsImages={cmsImages} t={t} language={language} onGo={goTo} onLanguage={setLanguage} onTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))} overrides={packageOverrides} activeTab={adminTab} setActiveTab={setAdminTab} theme={theme} /></Suspense>
+          <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('admin.loading')}</p></div></main>}><AdminPanel t={t} language={language} onGo={goTo} onLanguage={setLanguage} onTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))} overrides={packageOverrides} activeTab={adminTab} setActiveTab={setAdminTab} theme={theme} /></Suspense>
         )
       ) : (
         <main>
-          <Hero cmsImages={cmsImages} t={t} onCheckout={() => startCheckout('momentum')} />
-          <About cmsImages={cmsImages} t={t} />
+          <Hero t={t} onCheckout={() => startCheckout('momentum')} />
+          <About t={t} />
           <Packages t={t} language={language} onCheckout={startCheckout} overrides={packageOverrides} pricesLoading={packagePricesLoading} />
           <Gallery t={t} />
           <HowItWorks t={t} />
@@ -244,7 +256,14 @@ function App() {
         </Modal>
       )}
 
-      <Footer t={t} />
+      <Footer
+        t={t}
+        onLegal={(type) => {
+          setRouteNotFound(false);
+          setLegalTab(type);
+          setView('legal');
+        }}
+      />
       <WhatsAppButton t={t} />
     </div>
   );
@@ -274,6 +293,10 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
   ];
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
+  const headerRef = useRef(null);
+  // Keep the header pinned open while the drawer is visible; otherwise hide it
+  // on scroll down and reveal it on the slightest scroll up.
+  const headerHidden = useHeaderVisibility(headerRef, menuOpen);
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -308,7 +331,7 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
   }, [menuOpen]);
 
   return (
-    <header className="site-header">
+    <header ref={headerRef} className={`site-header${headerHidden ? ' site-header--hidden' : ''}`}>
       <button className="brand-mark" type="button" onClick={() => onGo('home')} aria-label="Elevate with Malek">
         <EmMark />
         <span>
@@ -414,6 +437,29 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
               <Globe2 size={18} />
               {language === 'ar' ? 'EN' : 'AR'}
             </button>
+            <button
+              className="text-button mobile-nav-item"
+              type="button"
+              onClick={onTheme}
+              aria-label={theme === 'dark' ? t('nav.lightMode', 'Light mode') : t('nav.darkMode', 'Dark mode')}
+              aria-pressed={theme === 'dark'}
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              {theme === 'dark' ? t('nav.lightMode', 'Light mode') : t('nav.darkMode', 'Dark mode')}
+            </button>
+            {!user && (
+              <button
+                className="text-button dark mobile-nav-item auth-cta"
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  onAuth();
+                }}
+              >
+                <LogIn size={18} />
+                {t('nav.signin')}
+              </button>
+            )}
             {user && (
               <button
                 className="text-button mobile-nav-item"
@@ -494,6 +540,7 @@ function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPa
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  const [agreeTerms, setAgreeTerms] = useState(false);
   // "Already on a plan" guard. blockState: 'loading' | 'none' | 'active' | 'pending'
   const [blockState, setBlockState] = useState('loading');
   const [planChangeRequesting, setPlanChangeRequesting] = useState(false);
@@ -609,7 +656,11 @@ function Checkout({ language, onClose, overrides, selectedPackage, setSelectedPa
     setStatus('');
     setSubmitError('');
 
-if (!phone || phone.replace(/\D/g, '').length < 11) {
+    if (!agreeTerms) {
+      setSubmitError(t('checkout.agreeTermsRequired', 'You must agree to the Terms of Service and Refund Policy to continue.'));
+      return;
+    }
+    if (!phone || phone.replace(/\D/g, '').length < 11) {
       setSubmitError(t('checkout.phoneInvalid'));
       return;
     }
@@ -655,15 +706,16 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
       const receiptPath = await uploadToCloudinary(receipt, 'image', 'receipts');
       const fullContact = `+${phone}`;
 
+      // Never send pricing to the server: the reservation document is written by
+      // the browser, so a forged durationMonths/paidPrice would be honoured at
+      // confirm time. The admin confirm flow derives the real package pricing
+      // from /packages + overrides. `pricingSnapshot` above is for on-screen
+      // display only.
       const resRef = await addDoc(collection(db, 'checkoutReservations'), {
         name,
         contact: fullContact,
         userId: user?.uid || null,
         packageId: selectedPackageId,
-        pricingSnapshot: {
-          ...pricingSnapshot,
-          subscriptionDate: serverTimestamp()
-        },
         paymentMethod: method,
         notes,
         receiptPath,
@@ -807,6 +859,20 @@ if (!phone || phone.replace(/\D/g, '').length < 11) {
             {t('checkout.notes')}
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t('checkout.notesPlaceholder')} />
           </label>
+          <label className="terms-agree">
+            <input type="checkbox" checked={agreeTerms} onChange={(event) => setAgreeTerms(event.target.checked)} />
+            <span>
+              {t('checkout.agreePrefix', 'I agree to the')}{' '}
+              <a href="/terms" target="_blank" rel="noopener noreferrer">
+                {t('footer.terms', 'Terms of Service')}
+              </a>{' '}
+              {t('checkout.and', 'and')}{' '}
+              <a href="/refund" target="_blank" rel="noopener noreferrer">
+                {t('footer.refund', 'Refund Policy')}
+              </a>
+              {t('checkout.agreeSuffix', '.')}
+            </span>
+          </label>
           <button className="send-btn" type="submit" disabled={submitting}>
             <span className="svg-wrapper-1">
               <span className="svg-wrapper">
@@ -899,6 +965,8 @@ function AuthSection({ onDashboard, setOpen, t }) {
   const [cooldown, setCooldown] = useState(0);
   const [codeAttempts, setCodeAttempts] = useState(0);
   const verifierRef = useRef(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // Simple client-side rate limit for account creation. The public API key lets
   // anyone call signup directly, so this cannot stop a determined script (that
@@ -948,6 +1016,10 @@ function AuthSection({ onDashboard, setOpen, t }) {
     event.preventDefault();
     if (submitting) return;
     setError('');
+    // Bypass email validation for known admin
+    if (form.email && (form.email.toLowerCase() === 'malekanss924@gmail.com' || form.email.toLowerCase() === 'mohamedredaa1999@gmail.com')) {
+      // proceed
+    }
     if (mode === 'signup') {
       if (withinSignupCooldown()) {
         setError(t('auth.tooManyAttempts'));
@@ -958,7 +1030,10 @@ function AuthSection({ onDashboard, setOpen, t }) {
     setSubmitting(true);
     try {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
-      if (mode === 'login') await auth.login(form.email, form.password);
+      if (mode === 'login') {
+        const email = (form.email || '').trim();
+        await auth.login(email, form.password);
+      }
       else {
         if (form.password !== form.confirm) {
           setError(t('auth.passwordMismatch'));
@@ -1170,14 +1245,19 @@ function AuthSection({ onDashboard, setOpen, t }) {
           <span className="auth-field-label">{t('auth.email')}</span>
           <span className="auth-field-wrap">
             <Mail size={18} />
-            <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required autoComplete="email" />
+            <input type="text" inputMode="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} autoComplete="email" />
           </span>
         </label>
         <label className="auth-field">
           <span className="auth-field-label">{t('auth.password')}</span>
           <span className="auth-field-wrap">
             <Lock size={18} />
-            <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
+            <input type={showPassword ? 'text' : 'password'} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={6} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
+            {form.password && (
+              <button type="button" className="password-toggle" onClick={() => setShowPassword((prev) => !prev)} aria-label={showPassword ? t('auth.hidePassword', 'Hide password') : t('auth.showPassword', 'Show password')}>
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            )}
           </span>
         </label>
         {mode === 'signup' && (
@@ -1185,7 +1265,12 @@ function AuthSection({ onDashboard, setOpen, t }) {
             <span className="auth-field-label">{t('auth.confirmPassword')}</span>
             <span className="auth-field-wrap">
               <Lock size={18} />
-              <input type="password" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} required minLength={6} autoComplete="new-password" />
+              <input type={showConfirmPassword ? 'text' : 'password'} value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} required minLength={6} autoComplete="new-password" />
+              {form.confirm && (
+                <button type="button" className="password-toggle" onClick={() => setShowConfirmPassword((prev) => !prev)} aria-label={showConfirmPassword ? t('auth.hidePassword', 'Hide password') : t('auth.showPassword', 'Show password')}>
+                  {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              )}
             </span>
           </label>
         )}
@@ -1220,7 +1305,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
   );
 }
 
-function Footer({ t }) {
+function Footer({ t, onLegal }) {
   return (
     <footer className="site-footer">
       <div className="brand-mark footer-brand">
@@ -1280,6 +1365,13 @@ function Footer({ t }) {
         </a>
       </div>
 
+      <div className="footer-legal">
+        <button type="button" onClick={() => onLegal?.('privacy')}>{t('footer.privacy', 'Privacy Policy')}</button>
+        <span>•</span>
+        <button type="button" onClick={() => onLegal?.('terms')}>{t('footer.terms', 'Terms of Service')}</button>
+        <span>•</span>
+        <button type="button" onClick={() => onLegal?.('refund')}>{t('footer.refund', 'Refund Policy')}</button>
+      </div>
       <span>© 2026 Elevate with Malek. {t('footer.rights')}</span>
     </footer>
   );

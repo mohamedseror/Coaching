@@ -153,6 +153,10 @@
 
 html {
   scroll-behavior: smooth;
+  /* Keep anchored sections (#about, #packages, #gallery) clear of the sticky
+     header. The header height is measured at runtime into this variable; 80px
+     is only the first-paint fallback. */
+  scroll-padding-top: var(--site-header-offset, 80px);
 }
 
 body {
@@ -185,7 +189,13 @@ a {
 
 .app-shell {
   min-height: 100vh;
+  /* `overflow-x: hidden` makes this element a scroll container, which silently
+     disables the sticky site header (the header would scroll away with the
+     page). `clip` hides horizontal overflow without creating a scrollport, so
+     sticky keeps working. The hidden line stays as a fallback for browsers
+     without `overflow: clip`. */
   overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
   /* Transparent on purpose: body carries the same --mist behind, so the
      orbs canvas (z-index -1) stays visible under all content. */
@@ -225,6 +235,20 @@ a {
   border-block-end: 1px solid rgba(18, 60, 58, 0.1);
   background: var(--header-bg);
   backdrop-filter: blur(12px);
+  /* Scroll-reveal: sticky keeps the header in flow (no CLS); we only translate
+     it out of view while scrolling down. */
+  transition: transform 200ms ease;
+  will-change: transform;
+}
+
+.site-header.site-header--hidden {
+  transform: translateY(-100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-header {
+    transition: none;
+  }
 }
 
 .brand-mark {
@@ -3728,11 +3752,42 @@ textarea:focus {
 .site-footer {
   display: grid;
   grid-template-columns: auto 1fr auto auto;
-  gap: 18px;
+  grid-template-areas:
+    "brand tagline social copy"
+    "legal legal legal legal";
+  gap: 12px 18px;
   align-items: center;
   padding: 28px clamp(18px, 6vw, 82px);
   background: var(--footer-bg);
   color: var(--footer-text);
+}
+
+.site-footer .footer-brand {
+  grid-area: brand;
+}
+
+.site-footer p {
+  grid-area: tagline;
+}
+
+.site-footer .footer-social {
+  grid-area: social;
+  justify-self: end;
+}
+
+.site-footer > span:last-of-type {
+  grid-area: copy;
+  justify-self: end;
+}
+
+.footer-legal {
+  grid-area: legal;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
 }
 
 .site-footer p,
@@ -3746,6 +3801,143 @@ textarea:focus {
 .site-footer a {
   font-weight: 900;
   text-decoration: none;
+}
+
+.footer-legal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.footer-legal button {
+  background: transparent;
+  border: none;
+  color: var(--footer-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.footer-legal button:hover {
+  text-decoration: underline;
+}
+
+.footer-legal span {
+  opacity: 0.6;
+}
+
+.legal-page {
+  padding: clamp(32px, 6vw, 64px) clamp(16px, 4vw, 32px);
+  min-height: calc(100vh - 200px);
+}
+
+.legal-container {
+  max-width: 800px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.legal-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  padding: 6px 0;
+  font-weight: 600;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+[data-theme='dark'] .legal-back {
+  color: var(--footer-text);
+}
+
+.legal-back:hover {
+  text-decoration: underline;
+}
+
+.legal-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid rgba(18, 60, 58, 0.15);
+}
+
+[data-theme='dark'] .legal-header {
+  border-bottom-color: rgba(247, 243, 234, 0.15);
+}
+
+.legal-header-icon {
+  display: none;
+}
+
+.legal-title {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 5vw, 2.8rem);
+  margin: 0;
+}
+
+.legal-updated {
+  opacity: 0.6;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.legal-content {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.legal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.legal-section-title {
+  font-size: clamp(1.2rem, 3vw, 1.5rem);
+  margin: 0;
+  font-weight: 700;
+}
+
+.legal-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.legal-section-body p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.legal-spacer {
+  height: 4px;
+}
+
+.legal-footer {
+  text-align: center;
+  padding-top: 24px;
+  border-top: 1px solid rgba(18, 60, 58, 0.15);
+}
+
+[data-theme='dark'] .legal-footer {
+  border-top-color: rgba(247, 243, 234, 0.15);
+}
+
+.legal-footer p {
+  margin: 0;
+  opacity: 0.6;
+  font-size: 0.9rem;
 }
 
 .site-footer .brand-symbol {
@@ -4000,7 +4192,6 @@ textarea:focus {
 
 @media (max-width: 760px) {
   .site-header {
-    position: static;
     grid-template-columns: auto 1fr;
     gap: 10px 12px;
   }
@@ -4113,10 +4304,30 @@ textarea:focus {
     min-height: 210px;
   }
 
-  .dashboard-heading,
-  .site-footer {
+  .dashboard-heading {
     grid-template-columns: 1fr;
     display: grid;
+  }
+
+  .site-footer {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "brand"
+      "tagline"
+      "social"
+      "copy"
+      "legal";
+    text-align: center;
+    justify-items: center;
+    padding: 28px 18px;
+  }
+
+  .site-footer .footer-social {
+    justify-self: center;
+  }
+
+  .site-footer > span:last-of-type {
+    justify-self: center;
   }
 
   .metric-editor-fields,
@@ -6346,18 +6557,51 @@ details.admin-disclosure > summary {
 }
 
 @media (max-width: 900px) {
+  /* Compact single-row header: brand | spacer | actions. The header stays
+     sticky at every width (it only translates away on scroll down). */
   .site-header {
-    position: relative;
+    grid-template-columns: auto 1fr auto;
+    gap: var(--space-3);
+    padding-block: var(--space-2);
+    /* Blur on a scrolling phone is expensive; the 90%-opaque header colour is
+       visually equivalent against page content. */
+    backdrop-filter: none;
+  }
+
+  .brand-mark {
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .brand-symbol {
+    width: 32px;
+  }
+
+  .brand-mark strong {
+    font-size: 1rem;
+  }
+
+  .brand-mark small {
+    display: none;
   }
 
   .main-nav {
     display: none;
   }
-}
 
-@media (max-width: 760px) {
-  .site-header {
-    position: relative;
+  .nav-actions {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-block-end: 0;
+  }
+
+  /* Sign-in moves into the drawer on mobile. Scope to the direct child so the
+     drawer's own CTA is not caught by this rule. */
+  .nav-actions > .auth-cta {
+    display: none;
   }
 }
 
@@ -6880,10 +7124,29 @@ details.admin-disclosure > summary {
   pointer-events: none;
 }
 
+.auth-field-wrap .password-toggle {
+  position: absolute;
+  inset-inline-end: 10px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 10px;
+}
+
+.auth-field-wrap .password-toggle:hover {
+  color: var(--text);
+}
+
 .auth-field-wrap input {
   min-height: 52px;
   padding: 13px 16px;
   padding-inline-start: 44px;
+  padding-inline-end: 44px;
   border-radius: 14px;
   border-width: 1.5px;
   font-size: 1rem;

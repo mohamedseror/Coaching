@@ -51,6 +51,9 @@ export const parseRoute = (pathname) => {
   const path = normalizeRoutePath(pathname);
   if (path === '/') return { view: 'home', tab: null, notFound: false };
   const segments = path.slice(1).split('/');
+  if (segments[0] === 'privacy' || segments[0] === 'terms' || segments[0] === 'refund') {
+    return { view: 'legal', tab: segments[0], notFound: false };
+  }
   if (segments[0] === 'dashboard') {
     if (segments.length === 1) return { view: 'dashboard', tab: 'overview', notFound: false };
     const tab = DASHBOARD_SLUG_TO_TAB[segments[1]];
@@ -68,6 +71,7 @@ export const parseRoute = (pathname) => {
 export const buildRoutePath = (view, tab) => {
   if (view === 'dashboard') return `/dashboard/${DASHBOARD_TAB_SLUGS[tab] || 'overview'}`;
   if (view === 'admin') return `/admin/${ADMIN_TABS.includes(tab) ? tab : 'overview'}`;
+  if (view === 'legal') return `/${tab}`;
   return '/';
 };
 
