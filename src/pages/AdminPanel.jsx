@@ -1,7 +1,7 @@
 // Admin panel (route: /admin/*).
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { Activity, Apple, ArrowLeft, BarChart3, Bot, Calendar, Check, CircleDollarSign, Droplets, FileText, Flame, Globe2, ImageUp, Info, LayoutDashboard, Lock, MessageCircle, Moon, Pencil, Plus, RotateCcw, Save, ScanFace, Send, Shield, Sparkles, Sun, Target, Trash2, Upload, UserRound, UserCheck, Utensils, Video, X, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import { Activity, Apple, ArrowLeft, BarChart3, Bot, Calendar, Check, CircleDollarSign, Droplets, FileText, Flame, Globe2, ImageUp, Info, LayoutDashboard, Lock, MessageCircle, Moon, Pencil, Plus, RotateCcw, ScanFace, Send, Shield, Sparkles, Sun, Target, Trash2, Upload, UserRound, UserCheck, Utensils, Video, X, Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import { useAuth } from '../providers/AuthProvider.jsx';
 import { addDoc, collection, db, deleteDoc, doc, getDoc, getDocs, increment, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from '../firebase';
 import { uploadToCloudinary } from '../cloudinary.js';
@@ -14,7 +14,7 @@ import { DailyTrackerComponent } from '../components/DailyTrackerComponent.jsx';
 import { SaveButton } from '../components/SaveButton.jsx';
 import { addLocalDays, formatLocalDate } from '../utils/dateUtils.js';
 import { formatEgp, clampPercentage, getPackageText, getPackagePrice, getPackageDurationMonths, getPackageDurationText, calcPackageDiscount, createPackageSnapshot, uploadPackageOfferImage, FOOD_CATEGORIES, toFiniteOrZero, normalizeFoodDoc, createEmptyPlanMeal, createEmptyPlanItem, normalizePlanItem, normalizePlanMeals, parseMealLines, calcPlanDayTotals, coachMetricPresets, createMetricFromPreset, normalizeChartMetric, normalizeProgressChart } from '../lib/appHelpers.jsx';
-import { coachPhoto, Modal, EmMark } from '../components/shared.jsx';
+import { Modal, EmMark } from '../components/shared.jsx';
 import { AssignedPlanMeals, ClientFilesSection, ProgressChart } from '../components/sharedClient.jsx';
 
 export function DayActivityCard({ dateStr, isToday, log, meals, t, targets }) {
@@ -550,9 +550,40 @@ export function PackageEditor({ form, language, onPatch, onSave, onSelectPackage
   );
 }
 
-export function ReservationRow({ language, reservation, t, onConfirm, onDelete, onReject }) {
+const RESERVATION_SNAPSHOT_FIELDS = ['packageId', 'durationMonths', 'originalPrice', 'paidPrice'];
+
+// Canonical reservation pricing always comes from /packages + admin overrides.
+// reservation.pricingSnapshot is client-written at checkout time, so it must
+// never drive money. It is accepted for display only when it agrees with the
+// canonical values (legacy documents written before pricing was hardened).
+function getCanonicalReservationSnapshot(reservation, packageList, overrides, t, language) {
+  const list = packageList || packages;
+  const pkg = list.find((item) => item.id === reservation?.packageId);
+  if (!pkg) return null;
+  return createPackageSnapshot(pkg, overrides, t, language);
+}
+
+function snapshotValueMatches(a, b) {
+  const aMissing = a === null || a === undefined;
+  const bMissing = b === null || b === undefined;
+  if (aMissing || bMissing) return aMissing && bMissing;
+  const numA = Number(a);
+  const numB = Number(b);
+  if (Number.isFinite(numA) && Number.isFinite(numB)) return numA === numB;
+  return String(a) === String(b);
+}
+
+function legacySnapshotMatchesCanonical(legacy, canonical) {
+  if (!legacy || !canonical) return false;
+  return RESERVATION_SNAPSHOT_FIELDS.every((field) => snapshotValueMatches(legacy[field], canonical[field]));
+}
+
+export function ReservationRow({ language, reservation, overrides, packages: packageList, t, onConfirm, onDelete, onReject }) {
   const receiptUrl = useStorageUrl(reservation.receiptPath);
-  const snapshot = reservation.pricingSnapshot;
+  // Render the canonical package price, never the client-supplied snapshot.
+  // Unknown packages (legacy rows) fall back to the stored snapshot for display.
+  const canonicalSnapshot = getCanonicalReservationSnapshot(reservation, packageList, overrides, t, language);
+  const snapshot = canonicalSnapshot || reservation.pricingSnapshot;
   const [customizing, setCustomizing] = useState(false);
   const [customAmount, setCustomAmount] = useState('');
   const [customNote, setCustomNote] = useState('');
@@ -1281,81 +1312,14 @@ function toDateInputValue(value) {
   return '';
 }
 
-export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo, onLanguage, onTheme, overrides, setActiveTab: propSetActiveTab, t, theme }) {
+export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguage, onTheme, overrides, setActiveTab: propSetActiveTab, t, theme }) {
   const { isAdmin, user } = useAuth();
   const { unreadCount: adminUnreadCount } = useNotifications(user, isAdmin);
   const [internalTab, setInternalTab] = useState('overview');
   const adminTab = propActiveTab !== undefined ? propActiveTab : internalTab;
   const setAdminTab = propSetActiveTab !== undefined ? propSetActiveTab : setInternalTab;
-  const [websiteTab, setWebsiteTab] = useState('home');
+  const [websiteTab, setWebsiteTab] = useState('packages');
 
-  // CMS Image Management state
-  const [heroFile, setHeroFile] = useState(null);
-  const [uploadingHero, setUploadingHero] = useState(false);
-  const [heroStatus, setHeroStatus] = useState('');
-
-  const [aboutFile, setAboutFile] = useState(null);
-  const [uploadingAbout, setUploadingAbout] = useState(false);
-  const [aboutStatus, setAboutStatus] = useState('');
-
-  const liveHeroUrl = useStorageUrl(cmsImages?.heroImage);
-  const liveAboutUrl = useStorageUrl(cmsImages?.aboutImage);
-
-  async function handleSaveHeroImage(e) {
-    e.preventDefault();
-    if (!heroFile) return;
-    setUploadingHero(true);
-    setHeroFailed(false);
-    setHeroStatus('');
-    try {
-      const storagePath = await uploadToCloudinary(heroFile, 'image', 'cms');
-      if (db) {
-        await setDoc(doc(db, 'websiteCMS', 'images'), { heroImage: storagePath, updatedAt: serverTimestamp() }, { merge: true });
-      }
-      setHeroStatus(t('admin.saved', 'Home hero image updated!'));
-      setHeroFile(null);
-    } catch (err) {
-      setHeroFailed(true);
-      setHeroStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
-    } finally {
-      setUploadingHero(false);
-    }
-  }
-
-  async function handleResetHeroImage() {
-    if (!db) return;
-    if (!window.confirm(t('admin.websiteMgmt.confirmReset', 'Reset Home Hero Image to default coach photo?'))) return;
-    await setDoc(doc(db, 'websiteCMS', 'images'), { heroImage: null, updatedAt: serverTimestamp() }, { merge: true });
-    setHeroStatus(t('admin.saved', 'Reset to default image'));
-  }
-
-  async function handleSaveAboutImage(e) {
-    e.preventDefault();
-    if (!aboutFile) return;
-    setUploadingAbout(true);
-    setAboutFailed(false);
-    setAboutStatus('');
-    try {
-      const storagePath = await uploadToCloudinary(aboutFile, 'image', 'cms');
-      if (db) {
-        await setDoc(doc(db, 'websiteCMS', 'images'), { aboutImage: storagePath, updatedAt: serverTimestamp() }, { merge: true });
-      }
-      setAboutStatus(t('admin.saved', 'About page image updated!'));
-      setAboutFile(null);
-    } catch (err) {
-      setAboutFailed(true);
-      setAboutStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
-    } finally {
-      setUploadingAbout(false);
-    }
-  }
-
-  async function handleResetAboutImage() {
-    if (!db) return;
-    if (!window.confirm(t('admin.websiteMgmt.confirmReset', 'Reset About Page Image to default coach photo?'))) return;
-    await setDoc(doc(db, 'websiteCMS', 'images'), { aboutImage: null, updatedAt: serverTimestamp() }, { merge: true });
-    setAboutStatus(t('admin.saved', 'Reset to default image'));
-  }
   const [selectedClientId, setSelectedClientId] = useState(null);
   const [clientDetailTab, setClientDetailTab] = useState('overview');
   const [assessmentPreview, setAssessmentPreview] = useState(null);
@@ -1446,8 +1410,6 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
   const [packageSaving, setPackageSaving] = useState(false);
   const [packageFailed, setPackageFailed] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
-  const [heroFailed, setHeroFailed] = useState(false);
-  const [aboutFailed, setAboutFailed] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileFailed, setProfileFailed] = useState(false);
   const [aiLimitSaving, setAiLimitSaving] = useState(false);
@@ -1867,11 +1829,27 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
   async function confirmReservation(reservation, custom = {}) {
     if (!db) return;
     const fallbackPkg = packages.find((p) => p.id === reservation.packageId) || packages[1];
+    const canonicalSnapshot = createPackageSnapshot(fallbackPkg, overrides, t, language);
+    if (fallbackPkg.id !== reservation.packageId) {
+      console.warn('[admin] confirmReservation: reservation package unavailable, using canonical fallback package', {
+        reservationId: reservation.id,
+        requestedPackageId: reservation.packageId,
+        usedPackageId: fallbackPkg.id
+      });
+    }
+    if (reservation.pricingSnapshot && !legacySnapshotMatchesCanonical(reservation.pricingSnapshot, canonicalSnapshot)) {
+      console.warn('[admin] confirmReservation: ignoring client-supplied pricingSnapshot that does not match package pricing', {
+        reservationId: reservation.id,
+        clientSnapshot: reservation.pricingSnapshot,
+        canonicalSnapshot
+      });
+    }
+    // Canonical values only: packageId, durationMonths, originalPrice and the
+    // subscription date can never come from the client. The admin's custom
+    // amount is the single allowed override and it only changes paidPrice.
     const purchaseSnapshot = {
-      ...(reservation.pricingSnapshot || {
-        ...createPackageSnapshot(fallbackPkg, overrides, t, language),
-        subscriptionDate: reservation.createdAt || serverTimestamp()
-      })
+      ...canonicalSnapshot,
+      subscriptionDate: reservation.createdAt || serverTimestamp()
     };
     const customAmount = custom.customAmount != null && custom.customAmount !== '' ? Number(custom.customAmount) : null;
     if (Number.isFinite(customAmount) && customAmount >= 0) {
@@ -2923,12 +2901,21 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
       rows.map((r) => `${normKey(r.email || r.contact)}|${r.packageId || ''}`)
     );
     reservations.forEach((r) => {
-      const snap = r.pricingSnapshot || {};
-      const amount = snap.paidPrice ?? r.paidPrice ?? r.customAmount ?? null;
-      const dateValue = snap.subscriptionDate || r.confirmedAt || r.createdAt;
       const status = r.status || 'pending';
-      const identity = `${normKey(r.contact || snap.email)}|${snap.packageId || r.packageId || ''}`;
       const confirmed = status === 'confirmed' || status === 'approved' || status === 'active';
+      const canonicalSnapshot = getCanonicalReservationSnapshot(r, packages, overrides, t, language);
+      // Pending reservations were created by the client, so their
+      // pricingSnapshot is untrusted: derive the amount from the package data.
+      // Confirmed reservations carry the snapshot written by the admin confirm
+      // flow, which is the amount the client was actually charged.
+      const snap = confirmed
+        ? (r.pricingSnapshot || canonicalSnapshot || {})
+        : (canonicalSnapshot || {});
+      const amount = confirmed
+        ? (snap.paidPrice ?? r.paidPrice ?? r.customAmount ?? null)
+        : (snap.paidPrice ?? 0);
+      const dateValue = snap.subscriptionDate || r.confirmedAt || r.createdAt;
+      const identity = `${normKey(r.contact || snap.email)}|${snap.packageId || r.packageId || ''}`;
       if (confirmed && clientIdentity.has(identity)) return;
       rows.push(applyOverride({
         key: `res-${r.id}`,
@@ -4279,8 +4266,6 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
         <div className="admin-grid">
           <nav className="dashboard-tabs-bar sub-tabs-bar" aria-label="Website Management Sections">
             {[
-              ['home', t('admin.websiteMgmt.tabs.home', 'Home Section')],
-              ['about', t('admin.websiteMgmt.tabs.about', 'About Section')],
               ['packages', t('admin.websiteMgmt.tabs.packages', 'Packages & Pricing')],
               ['transformations', t('admin.websiteMgmt.tabs.transformations', 'Transformations Gallery')]
             ].map(([key, label]) => (
@@ -4294,132 +4279,6 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
               </button>
             ))}
           </nav>
-
-          {websiteTab === 'home' && (
-            <div className="admin-grid">
-              <section className="tool-panel wide">
-                <div className="panel-title">
-                  <Globe2 size={20} />
-                  <h2>{t('admin.websiteMgmt.heroImageTitle', '1. HOME HERO IMAGE')}</h2>
-                </div>
-                <p className="admin-hint">{t('admin.websiteMgmt.heroImageHint', 'Independent management for the primary image displayed in the landing page hero section.')}</p>
-                <div className="client-photo-editor">
-                  <div className="client-photo-card">
-                    <p className="result-slot-title">{t('admin.websiteMgmt.currentImage', 'Current Hero Image')}</p>
-                    <div className="result-slot-preview" style={{ aspectRatio: '4/3', width: '100%', maxWidth: '320px' }}>
-                      {liveHeroUrl ? <img src={liveHeroUrl} alt="Hero Preview" loading="lazy" decoding="async" /> : <img src={coachPhoto} alt="Hero Default" loading="lazy" decoding="async" />}
-                    </div>
-                  </div>
-                  <form className="admin-form" onSubmit={handleSaveHeroImage}>
-                    <label>
-                      {t('admin.websiteMgmt.uploadNewHero', 'Upload / Replace Hero Image')}
-                      <input type="file" accept="image/*" onChange={(e) => setHeroFile(e.target.files?.[0] || null)} />
-                    </label>
-                    <div className="result-slot-actions">
-                      <SaveButton
-                        saving={uploadingHero}
-                        failed={heroFailed}
-                        idleText={t('admin.save', 'Save Hero Image')}
-                        savedText={t('admin.savedLabel', 'Saved')}
-                        disabled={!heroFile}
-                      />
-                      {cmsImages?.heroImage && (
-                        <button className="icon-button danger" type="button" onClick={handleResetHeroImage}>
-                          <Trash2 size={16} /> {t('admin.websiteMgmt.resetToDefault', 'Reset to Default')}
-                        </button>
-                      )}
-                    </div>
-                    {heroStatus && <p className="form-status">{heroStatus}</p>}
-                  </form>
-                </div>
-              </section>
-
-              <section className="tool-panel wide">
-                <div className="panel-title">
-                  <Globe2 size={20} />
-                  <h2>{t('admin.websiteMgmt.heroTitle', 'Homepage Hero Text Content')}</h2>
-                </div>
-                <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
-                  <label>
-                    {t('admin.websiteMgmt.heroText', 'Hero Title')}
-                    <input defaultValue={t('hero.title')} />
-                  </label>
-                  <label>
-                    {t('admin.websiteMgmt.heroSubtext', 'Hero Supporting Text')}
-                    <textarea rows={3} defaultValue={t('hero.body')} />
-                  </label>
-                  <label>
-                    {t('admin.websiteMgmt.ctaText', 'Call-To-Action Text')}
-                    <input defaultValue={t('hero.primary')} />
-                  </label>
-                  <button className="primary-action compact" type="submit">
-                    <Save size={18} /> {t('admin.save')}
-                  </button>
-                </form>
-              </section>
-            </div>
-          )}
-
-          {websiteTab === 'about' && (
-            <div className="admin-grid">
-              <section className="tool-panel wide">
-                <div className="panel-title">
-                  <UserRound size={20} />
-                  <h2>{t('admin.websiteMgmt.aboutImageTitle', '2. ABOUT PAGE IMAGE')}</h2>
-                </div>
-                <p className="admin-hint">{t('admin.websiteMgmt.aboutImageHint', 'Independent management for the coach portrait image in the About section.')}</p>
-                <div className="client-photo-editor">
-                  <div className="client-photo-card">
-                    <p className="result-slot-title">{t('admin.websiteMgmt.currentImage', 'Current About Image')}</p>
-                    <div className="result-slot-preview" style={{ aspectRatio: '4/5', width: '100%', maxWidth: '280px' }}>
-                      {liveAboutUrl ? <img src={liveAboutUrl} alt="About Preview" loading="lazy" decoding="async" /> : <img src={coachPhoto} alt="About Default" loading="lazy" decoding="async" />}
-                    </div>
-                  </div>
-                  <form className="admin-form" onSubmit={handleSaveAboutImage}>
-                    <label>
-                      {t('admin.websiteMgmt.uploadNewAbout', 'Upload / Replace About Image')}
-                      <input type="file" accept="image/*" onChange={(e) => setAboutFile(e.target.files?.[0] || null)} />
-                    </label>
-                    <div className="result-slot-actions">
-                      <SaveButton
-                        saving={uploadingAbout}
-                        failed={aboutFailed}
-                        idleText={t('admin.save', 'Save About Image')}
-                        savedText={t('admin.savedLabel', 'Saved')}
-                        disabled={!aboutFile}
-                      />
-                      {cmsImages?.aboutImage && (
-                        <button className="icon-button danger" type="button" onClick={handleResetAboutImage}>
-                          <Trash2 size={16} /> {t('admin.websiteMgmt.resetToDefault', 'Reset to Default')}
-                        </button>
-                      )}
-                    </div>
-                    {aboutStatus && <p className="form-status">{aboutStatus}</p>}
-                  </form>
-                </div>
-              </section>
-
-              <section className="tool-panel wide">
-                <div className="panel-title">
-                  <UserRound size={20} />
-                  <h2>{t('admin.websiteMgmt.aboutTitle', 'About Section Text Content')}</h2>
-                </div>
-                <form className="admin-form" onSubmit={(e) => { e.preventDefault(); setStatus(t('admin.saved')); }}>
-                  <label>
-                    {t('admin.websiteMgmt.aboutText', 'About Main Body')}
-                    <textarea rows={5} defaultValue={t('about.body')} />
-                  </label>
-                  <label>
-                    {t('admin.websiteMgmt.coachInfo', 'Coach Quote / Philosophy')}
-                    <textarea rows={3} defaultValue={t('about.quote')} />
-                  </label>
-                  <button className="primary-action compact" type="submit">
-                    <Save size={18} /> {t('admin.save')}
-                  </button>
-                </form>
-              </section>
-            </div>
-          )}
 
           {websiteTab === 'packages' && (
             <section className="tool-panel wide">
@@ -4563,7 +4422,7 @@ export function AdminPanel({ activeTab: propActiveTab, cmsImages, language, onGo
                 ) : (
                   <div className="client-list">
                     {filteredReservations.map((reservation) => (
-                      <ReservationRow key={reservation.id} language={language} reservation={reservation} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
+                      <ReservationRow key={reservation.id} language={language} reservation={reservation} overrides={overrides} packages={packages} t={t} onConfirm={confirmReservation} onReject={rejectReservation} onDelete={deleteReservation} />
                     ))}
                   </div>
                 )}

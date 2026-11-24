@@ -8,6 +8,7 @@ import { useReveal } from '../hooks/useReveal.js';
 import { formatEgp, getPackageText, getPackagePrice, getPackageDurationMonths, getPackageDurationText, isPackageActive, getPackageOriginalPrice, getPackageDiscount, getActivePackagePromotion, getPackageFriendsOffer, getPromotionCopy, getFriendsOfferCopy, OfferCountdown, OfferSubscriberProgress } from '../lib/appHelpers.jsx';
 
 export const coachPhoto = '/coach-hero.jpg';
+export const coachAboutPhoto = '/coAbout.jpeg';
 
 
 
@@ -63,14 +64,11 @@ export function EmMark() {
 }
 
 
-export function Hero({ cmsImages, onCheckout, t }) {
+export function Hero({ onCheckout, t }) {
   const markers = t('hero.markers', []);
   const systemItems = t('hero.systemItems', []);
   const stageRef = useRef(null);
   const [stageVisible, setStageVisible] = useState(false);
-  const [heroFailed, setHeroFailed] = useState(false);
-  const cmsHeroUrl = useStorageUrl(cmsImages?.heroImage);
-  const heroDisplayImage = !heroFailed && cmsHeroUrl ? cmsHeroUrl : coachPhoto;
 
   useEffect(() => {
     const node = stageRef.current;
@@ -116,14 +114,13 @@ export function Hero({ cmsImages, onCheckout, t }) {
         <div className={`hero-stage ${stageVisible ? 'is-visible' : ''}`} ref={stageRef}>
           <div className="coach-hero-frame">
             <img
-              src={heroDisplayImage}
-              srcSet={heroDisplayImage === coachPhoto ? '/coach-hero-sm.jpg 640w, /coach-hero.jpg 1050w' : undefined}
-              sizes={heroDisplayImage === coachPhoto ? '(max-width: 760px) 94vw, 400px' : undefined}
+              src={coachPhoto}
+              srcSet={'/coach-hero-sm.jpg 640w, /coach-hero.jpg 1050w'}
+              sizes={'(max-width: 760px) 94vw, 400px'}
               alt={t('about.coachLabel')}
               loading="eager"
               fetchPriority="high"
               decoding="async"
-              onError={() => setHeroFailed(true)}
             />
           </div>
           <div className="weekly-system-card">
@@ -165,10 +162,8 @@ export function Hero({ cmsImages, onCheckout, t }) {
 }
 
 
-export function About({ cmsImages, t }) {
+export function About({ t }) {
   const [portraitFailed, setPortraitFailed] = useState(false);
-  const cmsAboutUrl = useStorageUrl(cmsImages?.aboutImage);
-  const aboutDisplayImage = cmsAboutUrl || coachPhoto;
 
   return (
     <section id="about" className="section about-section" aria-labelledby="about-heading">
@@ -181,7 +176,7 @@ export function About({ cmsImages, t }) {
           <div className="portrait-frame" data-label={t('about.coachLabel')}>
             {!portraitFailed ? (
               <img
-                src={aboutDisplayImage}
+                src={coachAboutPhoto}
                 alt={t('about.coachLabel')}
                 width="1050"
                 height="1400"

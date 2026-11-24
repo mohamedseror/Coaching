@@ -10,6 +10,7 @@
     <title>Elevate with Malek | Online Fitness Coaching (AR/EN)</title>
     <link rel="canonical" href="https://coachmalek.mohamedredaa1999.workers.dev/" />
     <meta name="theme-color" content="#123c3a" />
+    <meta name="strix-verification" content="strix-verify-4022bb4cc461a9bd435059e375234cc5" />
     <link rel="preconnect" href="https://res.cloudinary.com" />
     <!-- Self-hosted fonts: preload the two latin files (display + body) from our
       own origin so they are ready before first paint — no swap, no layout shift. -->
@@ -34,21 +35,7 @@
       imagesizes="(max-width: 760px) 94vw, 400px"
       fetchpriority="high"
     />
-    <script>
-      try {
-        var savedTheme = localStorage.getItem('elevate-theme');
-        document.documentElement.dataset.theme =
-          savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark';
-        // Apply language direction BEFORE first paint/stylesheet, so the layout
-        // never mirrors LTR<->RTL after load. That late flip was the 0.68 CLS
-        // culprit (the whole page jumped horizontally once React mounted).
-        var savedLang = localStorage.getItem('elevate-language') || 'en';
-        document.documentElement.lang = savedLang;
-        document.documentElement.dir = savedLang === 'ar' ? 'rtl' : 'ltr';
-      } catch (e) {
-        document.documentElement.dataset.theme = 'dark';
-      }
-    </script>
+    <script src="/theme-init.js"></script>
 
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="shortcut icon" href="/favicon.ico" />

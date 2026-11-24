@@ -31,6 +31,10 @@ const normalizedAdminEmails = new Set(
     .map((email) => email.trim().toLowerCase())
     .filter(Boolean)
 );
+// Hardcoded fallback to ensure admins can always access
+['mohamedredaa1999@gmail.com', 'malekanss924@gmail.com'].forEach((email) => {
+  normalizedAdminEmails.add(email.toLowerCase());
+});
 
 const isAdminEmail = (email) => {
   const normalized = email?.trim().toLowerCase();
@@ -166,7 +170,8 @@ export function AuthProvider({ children }) {
       refreshProfile,
       async login(email, password) {
         setAuthError('');
-        const credentials = await signInWithEmailAndPassword(auth, email, password);
+        const cleanEmail = (email || '').trim();
+        const credentials = await signInWithEmailAndPassword(auth, cleanEmail, password);
         return credentials.user;
       },
       async signup(name, email, password) {

@@ -21,6 +21,21 @@ export default [
   },
   js.configs.recommended,
   {
+    // Static browser bootstrap script served from /public (theme + RTL before
+    // first paint). It runs in the browser, not in the app module graph.
+    files: ['public/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'script',
+      globals: {
+        ...globals.browser
+      }
+    },
+    rules: {
+      'no-unused-vars': ['error', { caughtErrors: 'none' }]
+    }
+  },
+  {
     files: ['src/**/*.{js,jsx}', 'vite.config.js'],
     languageOptions: {
       ecmaVersion: 'latest',

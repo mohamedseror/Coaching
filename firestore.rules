@@ -167,9 +167,47 @@ service cloud.firestore {
     match /checkoutReservations/{reservationId} {
       // New reservations always start as pending with the owner's id.
       // Activation happens only through the admin confirm flow.
+      //
+      // SECURITY: client-supplied pricing is rejected. This document is written
+      // by the browser, so accepting a pricingSnapshot would let a client forge
+      // durationMonths/paidPrice (e.g. 120 months for 1 EGP) and have the admin
+      // confirm flow activate it. The exact field allowlist below deliberately
+      // has no pricingSnapshot; the confirm flow recomputes duration/price from
+      // /packages + admin overrides instead.
+      //
+      // packageId is validated against the known package document ids instead of
+      // exists(/packages/$(packageId)) because a package doc is only created once
+      // an admin first saves its pricing; requiring exists() would reject
+      // legitimate checkouts on a fresh project. The UI only offers these three.
       allow create: if request.auth != null &&
+              request.resource.data.keys().hasOnly([
+                'name', 'contact', 'userId', 'packageId', 'paymentMethod',
+                'notes', 'receiptPath', 'status', 'isRenewal', 'createdAt'
+              ]) &&
+              request.resource.data.keys().hasAll([
+                'name', 'contact', 'userId', 'packageId', 'paymentMethod',
+                'notes', 'receiptPath', 'status', 'isRenewal', 'createdAt'
+              ]) &&
               request.resource.data.userId == request.auth.uid &&
-              request.resource.data.status == 'pending';
+              request.resource.data.status == 'pending' &&
+              request.resource.data.packageId is string &&
+              request.resource.data.packageId in ['foundation', 'momentum', 'ascension'] &&
+              request.resource.data.name is string &&
+              request.resource.data.name.size() <= 120 &&
+              request.resource.data.contact is string &&
+              request.resource.data.contact.size() <= 40 &&
+              request.resource.data.paymentMethod is string &&
+              request.resource.data.paymentMethod.size() <= 30 &&
+              request.resource.data.notes is string &&
+              request.resource.data.notes.size() <= 1000 &&
+              request.resource.data.receiptPath is string &&
+              request.resource.data.receiptPath.size() <= 500 &&
+              (
+                request.resource.data.receiptPath == '' ||
+                request.resource.data.receiptPath.matches('https://res\\.cloudinary\\.com/dok1rwvjy/.*')
+              ) &&
+              request.resource.data.isRenewal is bool &&
+              request.resource.data.createdAt == request.time;
       // Owners can read their own reservations (to see payment review state);
       // admins retain full access. No owner update/delete.
       allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
