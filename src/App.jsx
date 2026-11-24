@@ -437,16 +437,6 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
               <Globe2 size={18} />
               {language === 'ar' ? 'EN' : 'AR'}
             </button>
-            <button
-              className="text-button mobile-nav-item"
-              type="button"
-              onClick={onTheme}
-              aria-label={theme === 'dark' ? t('nav.lightMode', 'Light mode') : t('nav.darkMode', 'Dark mode')}
-              aria-pressed={theme === 'dark'}
-            >
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-              {theme === 'dark' ? t('nav.lightMode', 'Light mode') : t('nav.darkMode', 'Dark mode')}
-            </button>
             {!user && (
               <button
                 className="text-button dark mobile-nav-item auth-cta"
