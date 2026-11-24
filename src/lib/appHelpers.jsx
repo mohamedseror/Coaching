@@ -3,6 +3,10 @@
 // bits). Pure functions + two tiny components; no app state.
 import { formatLocalDate } from '../utils/dateUtils.js';
 import { uploadToCloudinary } from '../cloudinary.js';
+import { getSubscriptionEndMs, isSubscriptionExpired, subscriptionMillis } from './subscription.js';
+
+export { getSubscriptionEndMs, isSubscriptionExpired, subscriptionMillis };
+export { subscriptionMillis as timestampToMillis } from './subscription.js';
 
 export const formatEgp = (value, language) =>
   new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
@@ -76,36 +80,9 @@ export const buildRoutePath = (view, tab) => {
 };
 
 // --- Subscription expiry helpers ---
-// purchasedAt + purchasedPackageDurationMonths (both stored on the user doc
-// at confirm time) define the paid period. Past the end date → expired.
-export const timestampToMillis = (value) => {
-  if (value == null) return null;
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value.toMillis === 'function') {
-    try {
-      return value.toMillis();
-    } catch {
-      return null;
-    }
-  }
-  if (typeof value.seconds === 'number') return value.seconds * 1000;
-  const parsed = new Date(value).getTime();
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-export const getSubscriptionEndMs = (userDoc) => {
-  const start = timestampToMillis(userDoc?.purchasedAt);
-  const months = Number(userDoc?.purchasedPackageDurationMonths);
-  if (start == null || !Number.isFinite(months) || months <= 0) return null;
-  const end = new Date(start);
-  end.setMonth(end.getMonth() + Math.round(months));
-  return end.getTime();
-};
-
-export const isSubscriptionExpired = (userDoc, nowMs = Date.now()) => {
-  const end = getSubscriptionEndMs(userDoc);
-  return end != null && nowMs >= end;
-};
+// Implemented in ./subscription.js so the admin UI, client gate and the
+// Cloud Functions schedulers all resolve the same end date. Re-exported here
+// to keep existing imports stable.
 
 export const getPackagePrice = (pkg, overrides) => {
   const override = overrides?.[pkg.id];

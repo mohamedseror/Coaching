@@ -5584,6 +5584,11 @@ details.admin-disclosure > summary {
   color: var(--muted);
 }
 
+.summary-sub.is-expired {
+  color: #d4483d;
+  font-weight: 600;
+}
+
 /* Quick Actions Grid */
 .quick-actions-grid {
   display: grid;
