@@ -5534,12 +5534,27 @@ details.admin-disclosure > summary {
 .summary-card {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  /* Cards that put label/value/subtitle directly inside (the admin client
+     file, for example) must stack vertically instead of colliding in one
+     horizontal flex row. Cards with .summary-card-icon + .summary-card-content
+     keep their intended side-by-side icon layout. */
+  flex-wrap: wrap;
+  row-gap: 0.3rem;
+  column-gap: 1rem;
+  align-content: flex-start;
   padding: 1.25rem;
   background: var(--panel-strong);
   border: 1px solid var(--line);
   border-radius: 12px;
   min-width: 0;
+}
+
+.summary-card > .summary-label,
+.summary-card > strong,
+.summary-card > .summary-sub {
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .summary-card-icon {
