@@ -14,8 +14,26 @@ import { DailyTrackerComponent } from '../components/DailyTrackerComponent.jsx';
 import { SaveButton } from '../components/SaveButton.jsx';
 import { addLocalDays, formatLocalDate } from '../utils/dateUtils.js';
 import { formatEgp, clampPercentage, getPackageText, getPackagePrice, getPackageDurationMonths, getPackageDurationText, calcPackageDiscount, createPackageSnapshot, uploadPackageOfferImage, FOOD_CATEGORIES, toFiniteOrZero, normalizeFoodDoc, createEmptyPlanMeal, createEmptyPlanItem, normalizePlanItem, normalizePlanMeals, parseMealLines, calcPlanDayTotals, coachMetricPresets, createMetricFromPreset, normalizeChartMetric, normalizeProgressChart } from '../lib/appHelpers.jsx';
+import { getSubscriptionInfo, subscriptionMillis } from '../lib/subscription.js';
 import { Modal, EmMark } from '../components/shared.jsx';
 import { AssignedPlanMeals, ClientFilesSection, ProgressChart } from '../components/sharedClient.jsx';
+
+function formatSubscriptionDate(value, language) {
+  const ms = subscriptionMillis(value);
+  if (ms == null) return null;
+  return new Date(ms).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  });
+}
+
+function formatRemainingTime(period, t) {
+  if (period.needsAttention) return t('admin.clientMgmt.subscriptionUndated', 'End date not recorded');
+  if (period.expired) return t('admin.clientMgmt.subscriptionExpired', 'Expired');
+  if (period.daysLeft === 1) return t('admin.clientMgmt.subscriptionOneDayLeft', '1 day left');
+  return t('admin.clientMgmt.subscriptionDaysLeft', '{{count}} days left').replace('{{count}}', String(period.daysLeft));
+}
 
 export function DayActivityCard({ dateStr, isToday, log, meals, t, targets }) {
   const consumed = log?.consumed || {};
@@ -1025,6 +1043,8 @@ export function ClientSubscriptionDetailSection({ clientObj, db, language, overr
   const activePkgText = getPackageText(t, currentPackageId, overrides, language);
   const targetPkgText = getPackageText(t, selectedNewPackage, overrides, language);
   const subscriptionDateValue = purchaseSnapshot?.subscriptionDate || clientObj.purchasedAt || clientObj.createdAt;
+  const subscriptionPeriod = getSubscriptionInfo(clientObj);
+  const endDateStr = formatSubscriptionDate(subscriptionPeriod.endMs, language);
 
   const purchasedDateStr = subscriptionDateValue?.seconds
     ? new Date(subscriptionDateValue.seconds * 1000).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', {
@@ -1142,6 +1162,13 @@ export function ClientSubscriptionDetailSection({ clientObj, db, language, overr
               {clientObj.packageChangedAt?.seconds
                 ? `${t('admin.clientMgmt.lastChanged', 'Changed')}: ${new Date(clientObj.packageChangedAt.seconds * 1000).toLocaleDateString()}`
                 : ''}
+            </span>
+          </div>
+          <div className="summary-card">
+            <span className="summary-label">{t('admin.clientMgmt.subscriptionEnds', 'Subscription Ends')}</span>
+            <strong>{endDateStr || t('admin.clientMgmt.notRecorded', 'N/A')}</strong>
+            <span className={`summary-sub ${subscriptionPeriod.expired ? 'is-expired' : ''}`}>
+              {formatRemainingTime(subscriptionPeriod, t)}
             </span>
           </div>
         </div>
@@ -1847,9 +1874,13 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
     // Canonical values only: packageId, durationMonths, originalPrice and the
     // subscription date can never come from the client. The admin's custom
     // amount is the single allowed override and it only changes paidPrice.
+    // The paid period starts when payment is approved (webhook or this
+    // confirmation), not weeks earlier when the reservation was submitted.
+    const subscriptionDate = reservation.confirmedAt || serverTimestamp();
+    const optimisticSubscriptionDate = reservation.confirmedAt || new Date();
     const purchaseSnapshot = {
       ...canonicalSnapshot,
-      subscriptionDate: reservation.createdAt || serverTimestamp()
+      subscriptionDate
     };
     const customAmount = custom.customAmount != null && custom.customAmount !== '' ? Number(custom.customAmount) : null;
     if (Number.isFinite(customAmount) && customAmount >= 0) {
@@ -1898,7 +1929,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
         userUpdates.paidAmount = purchaseSnapshot.paidPrice ?? null;
         userUpdates.purchaseDiscount = purchaseSnapshot.discountPercentage ?? null;
         userUpdates.appliedOffer = purchaseSnapshot.appliedOffer || null;
-        userUpdates.purchasedAt = purchaseSnapshot.subscriptionDate || reservation.createdAt || serverTimestamp();
+        userUpdates.purchasedAt = subscriptionDate;
       } else {
         // Renewal: archive the previous period, then start the new one.
         // History is never deleted — it only grows.
@@ -1913,13 +1944,22 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
         userUpdates.paidAmount = purchaseSnapshot.paidPrice ?? null;
         userUpdates.purchaseDiscount = purchaseSnapshot.discountPercentage ?? null;
         userUpdates.appliedOffer = purchaseSnapshot.appliedOffer || null;
-        userUpdates.purchasedAt = purchaseSnapshot.subscriptionDate || reservation.createdAt || serverTimestamp();
+        userUpdates.purchasedAt = subscriptionDate;
       }
 
       await updateDoc(userRef, userUpdates);
       setClients((current) =>
         current.map((item) =>
-          item.id === reservation.userId ? { ...item, ...userUpdates } : item
+          item.id === reservation.userId
+            ? {
+                ...item,
+                ...userUpdates,
+                // serverTimestamp() is not a real date until the server writes
+                // it, so keep the local UI readable until the next refetch.
+                purchasedAt: optimisticSubscriptionDate,
+                purchaseSnapshot: { ...purchaseSnapshot, subscriptionDate: optimisticSubscriptionDate }
+              }
+            : item
         )
       );
       await notifyClientSafely({
@@ -2740,8 +2780,21 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
 
   async function activateClient(client) {
     if (!db) return;
-    await updateDoc(doc(db, 'users', client.id), { subscriptionStatus: 'active', accountApproved: true, updatedAt: serverTimestamp() });
-    setClients((current) => current.map((item) => (item.id === client.id ? { ...item, subscriptionStatus: 'active', accountApproved: true } : item)));
+    const period = getSubscriptionInfo(client);
+    const needsFreshPeriod = period.endMs == null || period.endMs <= Date.now();
+    const sourcePackage = packages.find((pkg) => pkg.id === (client.packageId || client.purchasedPackageId)) || packages[0];
+    const months = period.durationMonths || getPackageDurationMonths(sourcePackage, overrides) || 1;
+    const updates = { subscriptionStatus: 'active', accountApproved: true, updatedAt: serverTimestamp() };
+    if (needsFreshPeriod) {
+      // Manual reactivation of an overdue/undated account starts a fresh paid
+      // window; otherwise the hourly sweep would flip it back immediately.
+      updates.purchasedAt = serverTimestamp();
+      updates.purchasedPackageDurationMonths = months;
+    }
+    await updateDoc(doc(db, 'users', client.id), updates);
+    setClients((current) => current.map((item) => (item.id === client.id
+      ? { ...item, ...updates, ...(needsFreshPeriod ? { purchasedAt: new Date(), purchasedPackageDurationMonths: months } : {}) }
+      : item)));
     await notifyClientSafely({
       id: `sub_active_${client.id}_direct`,
       type: 'reservation',
@@ -4201,7 +4254,9 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
               {sortedClients.length === 0 ? (
                 <p className="nutrition-copy">{t('admin.noCheckins', 'No clients matching the selected search or filter criteria.')}</p>
               ) : (
-                sortedClients.map((client) => (
+                sortedClients.map((client) => {
+                  const period = getSubscriptionInfo(client);
+                  return (
                   <article key={client.id} className="client-row-wrap">
                     <div className="client-row">
                       <div>
@@ -4210,6 +4265,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                         <span>
                           {t(`admin.status.${client.subscriptionStatus || 'pending'}`, client.subscriptionStatus || 'pending')}
                           {client.packageId ? ` · ${getPackageText(t, client.packageId, overrides, language).name}` : ''}
+                          {client.subscriptionStatus === 'active' ? ` · ${formatRemainingTime(period, t)}` : ''}
                         </span>
                       </div>
                       <div className="reservation-actions">
@@ -4255,7 +4311,8 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                       </div>
                     </div>
                   </article>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

@@ -187,12 +187,48 @@ exports.paymobWebhook = onRequest({ secrets: [PAYMOB_HMAC_SECRET] }, async (req,
         if (success) {
           const reservation = snapshot.data();
           if (reservation.userId) {
-            await db.collection('users').doc(reservation.userId).update({
+            const userRef = db.collection('users').doc(reservation.userId);
+            const userSnap = await userRef.get();
+            const userData = userSnap.exists ? userSnap.data() : {};
+            const confirmedAt = admin.firestore.FieldValue.serverTimestamp();
+            const userUpdates = {
               subscriptionStatus: 'active',
               // Payment approval implies account approval (single-step flow stays working).
               accountApproved: true,
-              updatedAt: admin.firestore.FieldValue.serverTimestamp()
-            });
+              confirmedAt,
+              updatedAt: confirmedAt
+            };
+
+            // A webhook can be the first thing to approve a payment. Seed the
+            // paid period from the reservation + canonical package so the
+            // expiry sweep has something to act on. Never overwrite a record
+            // that an admin already confirmed with real purchase data.
+            if (!userData.purchaseSnapshot && !userData.purchasedAt) {
+              const packageId = reservation.packageId || reservation.pricingSnapshot?.packageId || null;
+              let packageData = {};
+              if (packageId) {
+                const packageSnap = await db.collection('packages').doc(packageId).get();
+                if (packageSnap.exists) packageData = packageSnap.data() || {};
+              }
+              const reservationSnapshot = asRecord(reservation.pricingSnapshot) || {};
+              const snapshotDuration = Number(reservationSnapshot.durationMonths);
+              const packageDuration = Number(packageData.durationMonths);
+              const durationMonths = snapshotDuration > 0 ? snapshotDuration : packageDuration > 0 ? packageDuration : null;
+              const seededSnapshot = {
+                ...reservationSnapshot,
+                packageId,
+                packageName: reservationSnapshot.packageName || packageData.name || packageId,
+                durationMonths,
+                // The paid period starts at payment approval, not reservation creation.
+                subscriptionDate: confirmedAt
+              };
+              userUpdates.purchaseSnapshot = seededSnapshot;
+              userUpdates.purchasedPackageId = packageId;
+              userUpdates.purchasedPackageName = seededSnapshot.packageName;
+              userUpdates.purchasedPackageDurationMonths = durationMonths;
+              userUpdates.purchasedAt = confirmedAt;
+            }
+            await userRef.update(userUpdates);
           }
         }
       }
@@ -584,35 +620,113 @@ exports.policeReservations = onDocumentCreated(
 });
 
 /**
- * Nightly subscription expiry sweep (Africa/Cairo).
- * Flips paid periods that ran past purchasedAt + durationMonths to 'expired'
- * and notifies each client to renew. Firestore rules already lock expired
- * accounts out of gated content (they require subscriptionStatus == 'active').
+ * Subscription period helpers. Mirrored from src/lib/subscription.js — keep
+ * the month math in sync so the admin UI, client gate and both schedulers
+ * resolve exactly the same end date.
  */
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
 function subscriptionMillis(value) {
   if (value == null) return null;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (value instanceof Date) {
+    const time = value.getTime();
+    return Number.isFinite(time) ? time : null;
+  }
   if (typeof value.toMillis === 'function') {
     try {
-      return value.toMillis();
+      const time = value.toMillis();
+      return Number.isFinite(time) ? time : null;
     } catch {
       return null;
     }
   }
-  if (typeof value.seconds === 'number') return value.seconds * 1000;
+  if (typeof value.seconds === 'number') return Number.isFinite(value.seconds) ? value.seconds * 1000 : null;
   const parsed = new Date(value).getTime();
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function addUtcMonths(ms, months) {
+  const count = Math.round(Number(months));
+  if (!Number.isFinite(count) || count <= 0) return null;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return null;
+  const day = date.getUTCDate();
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + count, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(day, lastDay));
+  target.setUTCHours(date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds(), date.getUTCMilliseconds());
+  return target.getTime();
+}
+
+function asRecord(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
+/** Direct fields first, then the canonical snapshot, then the newest history entry. */
+function getSubscriptionPeriod(data) {
+  const snapshot = asRecord(data?.purchaseSnapshot);
+  const history = Array.isArray(data?.purchaseHistory) ? data.purchaseHistory : [];
+  let lastPurchase = null;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const entry = asRecord(history[index]);
+    if (entry) {
+      lastPurchase = entry;
+      break;
+    }
+  }
+  const directStart = subscriptionMillis(data?.purchasedAt);
+  const startMs = directStart
+    ?? subscriptionMillis(data?.subscriptionStartDate)
+    ?? subscriptionMillis(snapshot?.subscriptionDate)
+    ?? subscriptionMillis(lastPurchase?.subscriptionDate)
+    ?? null;
+  const months = [data?.purchasedPackageDurationMonths, snapshot?.durationMonths, lastPurchase?.durationMonths]
+    .map((value) => Number(value))
+    .find((value) => Number.isFinite(value) && value > 0) ?? null;
+  const endMs = startMs != null && months != null ? addUtcMonths(startMs, months) : null;
+  return { startMs, durationMonths: months, endMs };
+}
+
+/**
+ * Fixed IDs make both subscription notices idempotent: a replayed scheduler
+ * run or a reactivation with the same end date can never create duplicates.
+ */
+async function createSystemNotification(id, payload) {
+  try {
+    await db.collection('notifications').doc(id).create({
+      ...payload,
+      createdBy: 'system',
+      read: false,
+      readBy: [],
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+    return true;
+  } catch (err) {
+    if (err?.code === 6) return false; // ALREADY_EXISTS
+    console.warn(`createSystemNotification(${id}) failed:`, err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Subscription expiry sweep (hourly, Africa/Cairo).
+ * Flips paid periods that ran past their end date to 'expired'. Firestore
+ * rules lock expired accounts out of gated content (they require
+ * subscriptionStatus == 'active'). Accounts with no usable duration data are
+ * logged instead of silently skipped forever.
+ */
 exports.expireSubscriptions = onSchedule(
-  { schedule: '0 3 * * *', timeZone: 'Africa/Cairo' },
+  { schedule: '0 * * * *', timeZone: 'Africa/Cairo' },
   async () => {
     const snap = await db.collection('users').where('subscriptionStatus', '==', 'active').get();
     const now = Date.now();
     let checked = 0;
     let expired = 0;
-    let batch = db.batch();
+    let skipped = 0;
     let ops = 0;
+    let batch = db.batch();
     const commitBatch = async () => {
       if (ops > 0) {
         await batch.commit();
@@ -624,12 +738,13 @@ exports.expireSubscriptions = onSchedule(
       const data = docSnap.data() || {};
       checked += 1;
       if (data.role === 'admin') continue;
-      const start = subscriptionMillis(data.purchasedAt);
-      const months = Number(data.purchasedPackageDurationMonths);
-      if (start == null || !Number.isFinite(months) || months <= 0) continue;
-      const end = new Date(start);
-      end.setMonth(end.getMonth() + Math.round(months));
-      if (now < end.getTime()) continue;
+      const { endMs } = getSubscriptionPeriod(data);
+      if (endMs == null) {
+        skipped += 1;
+        console.warn(`expireSubscriptions: no usable subscription period for ${docSnap.id}`);
+        continue;
+      }
+      if (now < endMs) continue;
       batch.update(docSnap.ref, {
         subscriptionStatus: 'expired',
         subscriptionEndedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -637,29 +752,65 @@ exports.expireSubscriptions = onSchedule(
       });
       ops += 1;
       expired += 1;
-      try {
-        await db.collection('notifications').add({
-          type: 'subscription',
-          title: 'Subscription ended · انتهى الاشتراك',
-          body: 'Your coaching period has ended. Renew from your dashboard to continue. · خلصت مدة اشتراكك. جدد من لوحة التحكم عشان تكمل.',
-          recipientType: 'client',
-          recipientId: docSnap.id,
-          priority: 'high',
-          actionType: 'nav_tab',
-          actionTarget: 'overview',
-          createdBy: 'system',
-          read: false,
-          readBy: [],
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        });
-      } catch (err) {
-        console.warn(`Expiry notice failed for ${docSnap.id}:`, err?.message || err);
-      }
+      const endDay = new Date(endMs).toISOString().slice(0, 10);
+      await createSystemNotification(`sub_expired_${docSnap.id}_${endDay}`, {
+        type: 'subscription',
+        title: 'Subscription ended · انتهى الاشتراك',
+        body: 'Your coaching period has ended. Renew from your dashboard to continue. · خلصت مدة اشتراكك. جدد من لوحة التحكم عشان تكمل.',
+        recipientType: 'client',
+        recipientId: docSnap.id,
+        priority: 'high',
+        actionType: 'nav_tab',
+        actionTarget: 'overview'
+      });
       if (ops >= 400) await commitBatch();
     }
     await commitBatch();
-    console.log(`expireSubscriptions: checked ${checked}, expired ${expired}`);
+    console.log(`expireSubscriptions: checked ${checked}, expired ${expired}, skipped ${skipped}`);
+  }
+);
+
+/**
+ * Last-week renewal reminder (daily 09:00 Africa/Cairo).
+ * Notifies each active client once for a given subscription end date when
+ * that date is within the next 7 days. A renewal that moves the end date
+ * forward produces a new notification ID, so the new period gets its own
+ * reminder without duplicating the old one.
+ */
+exports.renewalReminders = onSchedule(
+  { schedule: '0 9 * * *', timeZone: 'Africa/Cairo' },
+  async () => {
+    const snap = await db.collection('users').where('subscriptionStatus', '==', 'active').get();
+    const now = Date.now();
+    const horizon = now + 7 * MS_PER_DAY;
+    let checked = 0;
+    let reminded = 0;
+    let skipped = 0;
+    for (const docSnap of snap.docs) {
+      const data = docSnap.data() || {};
+      checked += 1;
+      if (data.role === 'admin') continue;
+      const { endMs } = getSubscriptionPeriod(data);
+      if (endMs == null) {
+        skipped += 1;
+        continue;
+      }
+      if (endMs <= now || endMs > horizon) continue;
+      const daysLeft = Math.ceil((endMs - now) / MS_PER_DAY);
+      const endDay = new Date(endMs).toISOString().slice(0, 10);
+      const created = await createSystemNotification(`sub_renewal_${docSnap.id}_${endDay}`, {
+        type: 'subscription',
+        title: 'Your subscription ends soon · اشتراكك هيخلص قريب',
+        body: `Your coaching period ends in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}. Renew now to keep your access. · اشتراكك هيخلص بعد ${daysLeft} ${daysLeft === 1 ? 'يوم' : 'أيام'}. جدد دلوقتي عشان تكمل.`,
+        recipientType: 'client',
+        recipientId: docSnap.id,
+        priority: 'high',
+        actionType: 'nav_tab',
+        actionTarget: 'overview'
+      });
+      if (created) reminded += 1;
+    }
+    console.log(`renewalReminders: checked ${checked}, reminded ${reminded}, skipped ${skipped}`);
   }
 );
 
