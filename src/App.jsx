@@ -19,6 +19,7 @@ import AnimatedBackground from './components/AnimatedBackground.jsx';
 import { NotificationBell } from './components/NotificationBell.jsx';
 
 import { formatEgp, getPackageText, parseRoute, buildRoutePath, timestampToMillis, getPackageDurationMonths, getPackageDurationText, isPackageActive, getActivePackagePromotion, getPackageFriendsOffer, getPromotionCopy, getFriendsOfferCopy, OfferCountdown, OfferSubscriberProgress, createPackageSnapshot, isSubscriptionExpired } from './lib/appHelpers.jsx';
+import { applySeoMeta } from './lib/seo.js';
 import { Modal, EmMark, Hero, About, Packages, Gallery, Reveal } from './components/shared.jsx';
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel.jsx'));
@@ -102,16 +103,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    document.title = routeNotFound
-      ? 'Page not found · Elevate with Malek'
-      : view === 'dashboard'
-        ? 'Dashboard · Elevate with Malek'
-        : view === 'admin'
-          ? 'Admin · Elevate with Malek'
-          : view === 'legal'
-            ? `${legalTab === 'privacy' ? 'Privacy Policy' : legalTab === 'terms' ? 'Terms of Service' : 'Refund Policy'} · Elevate with Malek`
-            : 'Elevate with Malek';
-  }, [view, routeNotFound, legalTab]);
+    applySeoMeta({ view, legalTab, routeNotFound, language });
+  }, [view, legalTab, routeNotFound, language]);
 
   const goTo = (target) => {
     if (target === 'dashboard' && !user) {
@@ -171,7 +164,13 @@ function App() {
         </main>
       ) : view === 'legal' ? (
         <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('admin.loading')}</p></div></main>}>
-          <Legal type={legalTab} language={language} onBack={() => { setRouteNotFound(false); goTo('home'); }} t={t} />
+          <Legal
+            type={legalTab}
+            language={language}
+            onBack={() => { setRouteNotFound(false); goTo('home'); }}
+            onLegal={(type) => { setRouteNotFound(false); setLegalTab(type); window.history.pushState(null, '', buildRoutePath('legal', type)); }}
+            t={t}
+          />
         </Suspense>
       ) : view === 'dashboard' ? (
         authLoading ? (
@@ -332,25 +331,25 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
 
   return (
     <header ref={headerRef} className={`site-header${headerHidden ? ' site-header--hidden' : ''}`}>
-      <button className="brand-mark" type="button" onClick={() => onGo('home')} aria-label="Elevate with Malek">
+      <a className="brand-mark" href="/" onClick={(event) => { event.preventDefault(); onGo('home'); }} aria-label="Elevate with Malek">
         <EmMark />
         <span>
           <strong>Elevate</strong>
           <small>with Malek</small>
         </span>
-      </button>
+      </a>
 
       <nav className="main-nav" aria-label="Primary navigation">
         {navItems.map(([id, label]) => (
-          <button
-            type="button"
+          <a
+            href={`/#${id}`}
             key={id}
-            onClick={() => handleAnchor(id)}
+            onClick={(event) => { event.preventDefault(); handleAnchor(id); }}
             className={view === 'home' && activeSection === id ? 'active' : ''}
             aria-current={view === 'home' && activeSection === id ? 'page' : undefined}
           >
             {label}
-          </button>
+          </a>
         ))}
       </nav>
 
@@ -412,14 +411,14 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
         {menuOpen && (
           <div className="mobile-nav-panel" role="dialog" aria-label={t('nav.menu', 'Menu')}>
             {navItems.map(([id, label]) => (
-              <button
-                type="button"
+              <a
+                href={`/#${id}`}
                 key={id}
                 className={`text-button mobile-nav-item ${view === 'home' && activeSection === id ? 'active' : ''}`}
-                onClick={() => handleAnchor(id)}
+                onClick={(event) => { event.preventDefault(); handleAnchor(id); }}
               >
                 {label}
-              </button>
+              </a>
             ))}
             {user && (
               <button className="text-button mobile-nav-item" type="button" onClick={() => handleMenuGo('dashboard')}>
@@ -1356,11 +1355,11 @@ function Footer({ t, onLegal }) {
       </div>
 
       <div className="footer-legal">
-        <button type="button" onClick={() => onLegal?.('privacy')}>{t('footer.privacy', 'Privacy Policy')}</button>
+        <a href="/privacy" onClick={(event) => { event.preventDefault(); onLegal?.('privacy'); }}>{t('footer.privacy', 'Privacy Policy')}</a>
         <span>•</span>
-        <button type="button" onClick={() => onLegal?.('terms')}>{t('footer.terms', 'Terms of Service')}</button>
+        <a href="/terms" onClick={(event) => { event.preventDefault(); onLegal?.('terms'); }}>{t('footer.terms', 'Terms of Service')}</a>
         <span>•</span>
-        <button type="button" onClick={() => onLegal?.('refund')}>{t('footer.refund', 'Refund Policy')}</button>
+        <a href="/refund" onClick={(event) => { event.preventDefault(); onLegal?.('refund'); }}>{t('footer.refund', 'Refund Policy')}</a>
       </div>
       <span>© 2026 Elevate with Malek. {t('footer.rights')}</span>
     </footer>

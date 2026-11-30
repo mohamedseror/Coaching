@@ -409,20 +409,25 @@ const SECTIONS = {
   }
 };
 
-export default function Legal({ type = 'privacy', onBack, language = 'ar' }) {
+export default function Legal({ type = 'privacy', onBack, onLegal, language = 'ar' }) {
   const lang = language === 'en' ? 'en' : 'ar';
   const section = SECTIONS[type] || SECTIONS.privacy;
   const data = section[lang];
   const Icon = section.icon;
   const isAr = lang === 'ar';
+  const legalLinks = [
+    ['privacy', isAr ? 'سياسة الخصوصية' : 'Privacy Policy'],
+    ['terms', isAr ? 'شروط الخدمة' : 'Terms of Service'],
+    ['refund', isAr ? 'سياسة الاسترداد' : 'Refund Policy'],
+  ];
 
   return (
     <div className="legal-page" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="legal-container">
-        <button className="legal-back" onClick={onBack}>
+        <a className="legal-back" href="/" onClick={(event) => { event.preventDefault(); onBack?.(); }}>
           <ArrowLeft size={18} />
           <span>{isAr ? 'العودة للرئيسية' : 'Back to Home'}</span>
-        </button>
+        </a>
 
         <header className="legal-header">
           <div className="legal-header-icon">
@@ -431,6 +436,20 @@ export default function Legal({ type = 'privacy', onBack, language = 'ar' }) {
           <h1 className="legal-title">{data.title}</h1>
           <p className="legal-updated">{data.updated}</p>
         </header>
+
+        <nav className="legal-nav" aria-label={isAr ? 'مستندات قانونية أخرى' : 'Other legal documents'}>
+          {legalLinks.map(([key, label]) => (
+            <a
+              key={key}
+              href={`/${key}`}
+              className={key === type ? 'active' : ''}
+              aria-current={key === type ? 'page' : undefined}
+              onClick={(event) => { event.preventDefault(); onLegal?.(key); }}
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
 
         <div className="legal-content">
           {data.content.map((block, idx) => (

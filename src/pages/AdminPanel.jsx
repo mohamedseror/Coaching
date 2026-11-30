@@ -3612,7 +3612,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                 <div className="dashboard-heading">
                   <div>
                     <p className="eyebrow">{clientObj.email || 'Client File'}</p>
-                    <h1>{clientObj.displayName || t('admin.unknownClient')}</h1>
+                    <h2>{clientObj.displayName || t('admin.unknownClient')}</h2>
                   </div>
                   <span className={`subscription-pill ${clientObj.subscriptionStatus === 'active' ? 'active' : ''}`}>
                     {t(`admin.status.${clientObj.subscriptionStatus || 'pending'}`)}
