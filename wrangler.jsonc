@@ -1,12 +1,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "coachmalek",
+  "main": "src/worker.js",
   "compatibility_date": "2026-07-23",
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "redact_query_string": true
   },
   "assets": {
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": true
   },
   "compatibility_flags": [
     "nodejs_compat"

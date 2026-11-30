@@ -1,6 +1,6 @@
 const SITE_NAME = 'Elevate with Malek';
 
-const ROUTE_CONTENT = {
+export const ROUTE_CONTENT = {
   home: {
     en: {
       title: `${SITE_NAME} | Online Fitness Coaching (AR/EN)`,
@@ -81,14 +81,9 @@ const ROUTE_CONTENT = {
   },
 };
 
-const LEGAL_TYPES = new Set(['privacy', 'terms', 'refund']);
+import { getSeoRouteKey } from './routes.js';
 
-export function getSeoRouteKey({ view, legalTab, routeNotFound }) {
-  if (routeNotFound) return 'notFound';
-  if (view === 'legal') return LEGAL_TYPES.has(legalTab) ? legalTab : 'privacy';
-  if (view === 'dashboard' || view === 'admin') return view;
-  return 'home';
-}
+export { getSeoRouteKey };
 
 function setMeta(selector, attribute, value) {
   const node = document.head.querySelector(selector);
