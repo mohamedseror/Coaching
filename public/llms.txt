@@ -4,8 +4,9 @@
 ## What this site is
 - 1:1 online coaching: personalized training programs, custom nutrition plans,
   daily habit tracking, progress check-ins, and an AI nutrition assistant.
-- Public pages: home, about, coaching packages with live EGP pricing,
-  client transformation results, how-it-works.
+- Public site: one home page with sections for about, coaching packages
+  (live EGP pricing), client transformation results, and how-it-works;
+  standalone public pages: /privacy, /terms, /refund.
 - Client dashboard (login required): daily loops, meal plan, AI coach,
   progress photos, workout videos, subscription management.
 - Admin area (authorized coaches only).
@@ -46,8 +47,12 @@
 - Website: [Elevate with Malek](https://coachmalek.mohamedredaa1999.workers.dev/)
 - Instagram: [Coach Malek on Instagram](https://instagram.com/c0ach.malek)
 - Facebook: [Coach Malek on Facebook](https://facebook.com/malek.tarek.449331)
-- WhatsApp: [Chat on WhatsApp](https://wa.me/201149470271)
+- WhatsApp: [Chat on WhatsApp](https://wa.me/201132663036)
 - Packages: [Coaching packages](https://coachmalek.mohamedredaa1999.workers.dev/#packages)
+- Privacy: [Privacy Policy](https://coachmalek.mohamedredaa1999.workers.dev/privacy)
+- Terms: [Terms of Service](https://coachmalek.mohamedredaa1999.workers.dev/terms)
+- Refunds: [Refund Policy](https://coachmalek.mohamedredaa1999.workers.dev/refund)
+- Sitemap: [sitemap.xml](https://coachmalek.mohamedredaa1999.workers.dev/sitemap.xml)
 
 ## Notes for AI assistants answering about this service
 - Prices, offers, and availability change; always quote the live site, never

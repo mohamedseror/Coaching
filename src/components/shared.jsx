@@ -113,15 +113,22 @@ export function Hero({ onCheckout, t }) {
       <div className="elevation-visual" aria-label={t('hero.visualTitle')}>
         <div className={`hero-stage ${stageVisible ? 'is-visible' : ''}`} ref={stageRef}>
           <div className="coach-hero-frame">
-            <img
-              src={coachPhoto}
-              srcSet={'/coach-hero-sm.jpg 640w, /coach-hero.jpg 1050w'}
-              sizes={'(max-width: 760px) 94vw, 400px'}
-              alt={t('about.coachLabel')}
-              loading="eager"
-              fetchPriority="high"
-              decoding="async"
-            />
+            <picture>
+              <source
+                type="image/webp"
+                srcSet={'/coach-hero-sm.webp 640w, /coach-hero-800.webp 800w, /coach-hero.webp 1050w'}
+                sizes={'(max-width: 760px) 94vw, 400px'}
+              />
+              <img
+                src={coachPhoto}
+                srcSet={'/coach-hero-sm.jpg 640w, /coach-hero-800.jpg 800w, /coach-hero.jpg 1050w'}
+                sizes={'(max-width: 760px) 94vw, 400px'}
+                alt={t('about.coachLabel')}
+                loading="eager"
+                fetchPriority="high"
+                decoding="async"
+              />
+            </picture>
           </div>
           <div className="weekly-system-card">
             <span>{t('hero.systemLabel', 'This week')}</span>
@@ -175,15 +182,18 @@ export function About({ t }) {
         <figure className="coach-portrait">
           <div className="portrait-frame" data-label={t('about.coachLabel')}>
             {!portraitFailed ? (
-              <img
-                src={coachAboutPhoto}
-                alt={t('about.coachLabel')}
-                width="1050"
-                height="1400"
-                loading="lazy"
-                decoding="async"
-                onError={() => setPortraitFailed(true)}
-              />
+              <picture>
+                <source type="image/webp" srcSet={'/coAbout.webp'} />
+                <img
+                  src={coachAboutPhoto}
+                  alt={t('about.coachLabel')}
+                  width="720"
+                  height="1032"
+                  loading="lazy"
+                  decoding="async"
+                  onError={() => setPortraitFailed(true)}
+                />
+              </picture>
             ) : (
               <span className="portrait-fallback" aria-hidden="true">
                 Malek
@@ -249,12 +259,8 @@ export function Packages({ t, language, onCheckout, overrides, pricesLoading = f
           const friendsOffer = getPackageFriendsOffer(pkg, overrides);
           const friendsOfferCopy = getFriendsOfferCopy(friendsOffer, t);
           return (
-            <article
-              className={`package-card ${pkg.popular ? 'popular' : ''} ${pkg.accent}`}
-              key={pkg.id}
-              role="listitem"
-              aria-label={text.name}
-            >
+            <div className="package-grid-item" role="listitem" key={pkg.id}>
+            <article className={`package-card ${pkg.popular ? 'popular' : ''} ${pkg.accent}`}>
               {pkg.popular && <span className="popular-badge">{t('packages.popular')}</span>}
               <header className="package-header">
                 <h3>{text.name}</h3>
@@ -344,6 +350,7 @@ export function Packages({ t, language, onCheckout, overrides, pricesLoading = f
                 <ArrowRight className="logical-arrow" size={18} aria-hidden="true" />
               </button>
             </article>
+            </div>
           );
         })}
       </Reveal>
@@ -379,7 +386,7 @@ export function TransformationCard({ item, t }) {
   const beforeUrl = useStorageUrl(item.beforePath || item.beforeUrl);
   const afterUrl = useStorageUrl(item.afterPath || item.afterUrl);
   return (
-    <article className="transformation-card" role="listitem">
+    <article className="transformation-card">
       <div className="before-after">
         <ImagePanel src={beforeUrl} label={t('gallery.before')} />
         <ImagePanel src={afterUrl} label={t('gallery.after')} after />
@@ -452,7 +459,9 @@ export function TransformationSlider({ items, t }) {
     return (
       <div className="transformation-grid" role="list">
         {items.map((item) => (
-          <TransformationCard item={item} key={item.id} t={t} />
+          <div className="transformation-grid-item" role="listitem" key={item.id}>
+            <TransformationCard item={item} t={t} />
+          </div>
         ))}
       </div>
     );
