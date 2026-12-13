@@ -60,6 +60,7 @@ Project id `coaching-c1e3e` (`.firebaserc`).
 | Frontend | React 19, Vite 6/7, JSX, lazy pages | `package.json`, `vite.config.js` (`manualChunks` vendor-react/firebase/phone) |
 | Router | Hand-rolled history router | `src/lib/appHelpers.jsx:28-72` |
 | Icons | `lucide-react` | throughout App/pages/components |
+| Illustrations | `@lucasmarkes/hairline` — isometric line figures that answer the pointer (one figure used: `Relay`) | `src/App.jsx` (`HowItWorks`), `src/styles.css` |
 | Phone input | `react-international-phone` | `App.jsx` Checkout |
 | Auth/DB/Functions client | `firebase@11` modular SDK | `src/firebase.js` |
 | App Check | reCAPTCHA v3 (optional, `VITE_RECAPTCHA_SITE_KEY`) | `src/firebase.js:63,107` |
@@ -159,6 +160,10 @@ pendingCheckout,showIntro,activeSection`). Firestore is source of truth.
   `OfferCountdown`, price/discount/promo/friends UI), `Gallery` →
   `TransformationCard` → `TransformationSlider` → `ImagePanel`, `Reveal`
   (scroll-reveal). `coachPhoto` const.
+- `HowItWorks` + `Faq` live in `App.jsx` (not `shared.jsx`). `HowItWorks`
+  pairs the numbered rhythm list with a pointer-reactive `Relay` figure from
+  `@lucasmarkes/hairline`; the panel is themed through `--hairline-*` custom
+  properties on `.how-figure-panel` and stacks under 1020px.
 
 ### 5.3 Domain helpers — `src/lib/appHelpers.jsx` (920 lines)
 - **Router:** `ADMIN_TABS`, `DASHBOARD_TAB_SLUGS`, `DASHBOARD_SLUG_TO_TAB`,

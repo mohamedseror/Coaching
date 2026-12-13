@@ -14,6 +14,7 @@ import { useHeaderVisibility } from './hooks/useHeaderVisibility.js';
 
 import { PhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
+import { Relay } from "@lucasmarkes/hairline/react";
 import AnimatedBackground from './components/AnimatedBackground.jsx';
 
 import { NotificationBell } from './components/NotificationBell.jsx';
@@ -477,17 +478,31 @@ function HowItWorks({ t }) {
         <p className="eyebrow">{t('how.eyebrow')}</p>
         <h2 id="how-heading">{t('how.title')}</h2>
       </Reveal>
-      <Reveal as="ol" className="rhythm-list">
-        {items.map((item, index) => (
-          <li key={item.title}>
-            <span className="rhythm-dot">{index + 1}</span>
-            <div>
-              <h3>{item.title}</h3>
-              <p>{item.body}</p>
-            </div>
-          </li>
-        ))}
-      </Reveal>
+      <div className="how-layout">
+        <Reveal className="how-figure-panel">
+          <Relay
+            className="how-figure"
+            intensity={0.62}
+            play
+            aria-label={t('how.figureLabel')}
+          />
+          <div className="how-figure-meta">
+            <span className="how-figure-caption">{t('how.figureCaption')}</span>
+            <span className="how-figure-hint">{t('how.figureHint')}</span>
+          </div>
+        </Reveal>
+        <Reveal as="ol" className="rhythm-list">
+          {items.map((item, index) => (
+            <li key={item.title}>
+              <span className="rhythm-dot">{index + 1}</span>
+              <div>
+                <h3>{item.title}</h3>
+                <p>{item.body}</p>
+              </div>
+            </li>
+          ))}
+        </Reveal>
+      </div>
     </section>
   );
 }

@@ -12,6 +12,7 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@lucasmarkes/hairline": "^0.5.1",
     "@vitejs/plugin-react": "^4.3.4",
     "firebase": "^11.1.0",
     "lucide-react": "^0.468.0",

@@ -150,6 +150,9 @@
   "how": {
     "eyebrow": "How it works",
     "title": "A practical coaching rhythm.",
+    "figureLabel": "An isometric diagram of four branches of tiles around a hub, lighting the path to the chosen tile hop by hop.",
+    "figureCaption": "Every step lights the next.",
+    "figureHint": "Move your pointer over the figure",
     "items": [
       {
         "title": "Map the current week",
