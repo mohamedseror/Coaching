@@ -3,6 +3,8 @@ import { getSeoRouteKey, ROUTE_CONTENT } from './lib/seo.js';
 
 const LEGACY_ORIGIN = 'https://coachmalek.mohamedredaa1999.workers.dev';
 const DYNAMIC_TEXT_ASSETS = new Set(['/sitemap.xml', '/robots.txt', '/llms.txt']);
+// Hosts where there is no TLS listener to upgrade to (local dev / preview).
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 const escapeHtml = (value) =>
   String(value)
@@ -130,17 +132,19 @@ async function withDynamicOrigin(request, env, origin) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const forwardedProto = request.headers.get('x-forwarded-proto');
 
     // Workers.dev is served over both HTTP and HTTPS. Canonical traffic must
     // be HTTPS, especially before a custom domain and zone-level redirect.
-    // The forwarded-proto check also lets local `wrangler dev` serve pages.
-    const httpsOrigin = `https://${url.host}`;
-    const forwardedProto = request.headers.get('x-forwarded-proto');
-    if (url.protocol === 'http:' && forwardedProto !== 'https') {
+    // Loopback hosts are exempt so `npm run dev` / `wrangler dev` can serve
+    // locally: there is no TLS listener to upgrade to there.
+    const isSecure = url.protocol === 'https:' || forwardedProto === 'https';
+    const origin = isSecure ? `https://${url.host}` : `${url.protocol}//${url.host}`;
+    if (!isSecure && !LOOPBACK_HOSTS.has(url.hostname)) {
       return new Response(null, {
         status: 301,
         headers: {
-          Location: `${httpsOrigin}${url.pathname}${url.search}`,
+          Location: `https://${url.host}${url.pathname}${url.search}`,
           'Cache-Control': 'public, max-age=31536000, immutable',
           'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
         },
@@ -148,7 +152,7 @@ export default {
     }
 
     if (DYNAMIC_TEXT_ASSETS.has(url.pathname)) {
-      return withDynamicOrigin(request, env, httpsOrigin);
+      return withDynamicOrigin(request, env, origin);
     }
 
     const assetResponse = await env.ASSETS.fetch(request);
@@ -165,7 +169,7 @@ export default {
     const html = await assetResponse.text();
 
     return renderHtml(html, {
-      origin: httpsOrigin,
+      origin,
       pathname,
       route,
       status: route.notFound ? 404 : 200,
