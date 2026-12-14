@@ -12,7 +12,8 @@ import { DailyTrackerComponent } from '../components/DailyTrackerComponent.jsx';
 import { addLocalDays, formatLocalDate, recentLocalDateRange } from '../utils/dateUtils.js';
 import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYTICS_WINDOW_DAYS, chunkArray, buildDailyLogIds, getDailyLogMetricValue, createDailyAnalyticsChart, getCoachAuthoredChart, createProgressSummary } from '../lib/appHelpers.jsx';
 import { TransformationCard } from '../components/shared.jsx';
-import { Basket, Plot, Settle } from '@lucasmarkes/hairline/react';
+import { Plot, Settle } from '@lucasmarkes/hairline/react';
+import { NutritionBasket } from '../components/NutritionBasket.jsx';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
 
 export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
@@ -691,7 +692,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : (
                   <div className="empty-state-box">
-                    <Basket className="figure-stage" intensity={0.5} play aria-label={t('dashboard.nutrition.emptyFigureLabel', 'An empty wire shopping basket on a bare floor, tilting as the pointer nears.')} />
+                    <NutritionBasket className="figure-stage" label={t('dashboard.nutrition.emptyFigureLabel', 'An empty wire shopping basket on a bare floor, tilting as the pointer nears.')} />
                     <p>{t('dashboard.nutrition.noPlanAssigned', 'No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!')}</p>
                     <ul className="meal-slot-row" aria-hidden="true">
                       <li className="meal-slot"><Coffee size={15} /><span>{t('dashboard.nutrition.emptySlotsBreakfast', 'Breakfast')}</span></li>
