@@ -2025,6 +2025,64 @@ blockquote {
   max-width: 190px;
 }
 
+/* The market haul inside the nutrition basket. Each item carries its own colour,
+   kept muted so the produce sits on the paper instead of shouting over it; the
+   ribs and contact shadows stay in the figure's own line colour. */
+.figure-stage .haul-cabbage {
+  fill: #dbe6c8;
+  stroke: #78905a;
+}
+
+.figure-stage .haul-leaf {
+  fill: #c9d9ac;
+  stroke: #6d874d;
+}
+
+.figure-stage .haul-carrot {
+  fill: #eac79a;
+  stroke: #b3814a;
+}
+
+.figure-stage .haul-tomato {
+  fill: #e3a794;
+  stroke: #b56a56;
+}
+
+.figure-stage .haul-stem {
+  fill: none;
+  stroke: #6d874d;
+}
+
+.figure-stage .haul-line,
+.figure-stage .haul-shadow {
+  fill: none;
+  stroke: var(--hairline-lo);
+}
+
+:root[data-theme='dark'] .figure-stage .haul-cabbage {
+  fill: #2b3527;
+  stroke: #89a768;
+}
+
+:root[data-theme='dark'] .figure-stage .haul-leaf {
+  fill: #26301f;
+  stroke: #7d9b5a;
+}
+
+:root[data-theme='dark'] .figure-stage .haul-carrot {
+  fill: #3d2f1e;
+  stroke: #c9995f;
+}
+
+:root[data-theme='dark'] .figure-stage .haul-tomato {
+  fill: #412522;
+  stroke: #cd7f68;
+}
+
+:root[data-theme='dark'] .figure-stage .haul-stem {
+  stroke: #7d9b5a;
+}
+
 @media (max-width: 1020px) {
   .how-layout {
     grid-template-columns: 1fr;
