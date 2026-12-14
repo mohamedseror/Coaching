@@ -17,6 +17,7 @@ import { formatEgp, clampPercentage, getPackageText, getPackagePrice, getPackage
 import { getSubscriptionInfo, subscriptionMillis } from '../lib/subscription.js';
 import { Modal, EmMark } from '../components/shared.jsx';
 import { AssignedPlanMeals, ClientFilesSection, ProgressChart } from '../components/sharedClient.jsx';
+import { Plot } from '@lucasmarkes/hairline/react';
 
 function formatSubscriptionDate(value, language) {
   const ms = subscriptionMillis(value);
@@ -3499,7 +3500,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
             </div>
             {pendingReservations.length === 0 && pendingProposedPlans.length === 0 && pendingAccountClients.length === 0 ? (
               <div className="empty-state-box">
-                <Check size={32} />
+                <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                 <p>{t('admin.overview.noAlerts', 'All caught up! No urgent pending actions requiring your attention.')}</p>
               </div>
             ) : (
@@ -3732,7 +3733,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                       </div>
                     ) : (
                       <div className="empty-state-box">
-                        <ImageUp size={32} />
+                        <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                         <p>{t('admin.clientMgmt.noAssessmentPhotos', 'No assessment photos uploaded yet. They appear here once the client completes onboarding.')}</p>
                       </div>
                     )}
@@ -4814,7 +4815,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
 
             {pendingReservations.length === 0 && pendingProposedPlans.length === 0 ? (
               <div className="empty-state-box">
-                <Check size={32} />
+                <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                 <p>{t('admin.requestsInbox.noRequests', 'No pending requests in your inbox.')}</p>
               </div>
             ) : (
@@ -5198,7 +5199,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
 
             {notifications.length === 0 ? (
               <div className="empty-state-box">
-                <Check size={32} />
+                <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                 <p>{t('admin.notificationsCenter.noNotifications', 'No notifications yet.')}</p>
               </div>
             ) : (

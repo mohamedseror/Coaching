@@ -6,6 +6,7 @@ import { fallbackTransformations, packages, stats } from '../data/content.js';
 import { usePublicResults, useStorageUrl } from '../hooks/useFirestoreCollection.js';
 import { useReveal } from '../hooks/useReveal.js';
 import { formatEgp, getPackageText, getPackagePrice, getPackageDurationMonths, getPackageDurationText, isPackageActive, getPackageOriginalPrice, getPackageDiscount, getActivePackagePromotion, getPackageFriendsOffer, getPromotionCopy, getFriendsOfferCopy, OfferCountdown, OfferSubscriberProgress } from '../lib/appHelpers.jsx';
+import { Plot, Query, Relay } from '@lucasmarkes/hairline/react';
 
 export const coachPhoto = '/coach-hero.jpg';
 export const coachAboutPhoto = '/coAbout.jpeg';
@@ -371,7 +372,15 @@ export function Gallery({ t }) {
         <p className="section-lead">{t('gallery.body')}</p>
       </Reveal>
       {results.length === 0 ? (
-        <p className="empty-state">{t('gallery.empty', 'Results will appear here soon.')}</p>
+        <Reveal className="gallery-empty">
+          <Plot
+            className="figure-stage"
+            intensity={0.55}
+            play
+            aria-label={t('gallery.emptyFigureLabel', 'A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them.')}
+          />
+          <p>{t('gallery.empty', 'Results will appear here soon.')}</p>
+        </Reveal>
       ) : (
         <Reveal className="transformation-slider-reveal">
           <TransformationSlider items={results} t={t} />
@@ -524,6 +533,84 @@ export function Reveal({ as: Tag = 'div', className = '', children, ...rest }) {
     <Tag ref={ref} className={`${className} reveal${visible ? ' is-visible' : ''}`} {...rest}>
       {children}
     </Tag>
+  );
+}
+
+
+export function HowItWorks({ t }) {
+  const items = t('how.items', []);
+  return (
+    <section className="section how-section" aria-labelledby="how-heading">
+      <Reveal className="section-heading narrow">
+        <p className="eyebrow">{t('how.eyebrow')}</p>
+        <h2 id="how-heading">{t('how.title')}</h2>
+      </Reveal>
+      <div className="how-layout">
+        <Reveal className="how-figure-panel">
+          <Relay
+            className="how-figure"
+            intensity={0.62}
+            play
+            aria-label={t('how.figureLabel')}
+          />
+          <div className="how-figure-meta">
+            <span className="how-figure-caption">{t('how.figureCaption')}</span>
+            <span className="how-figure-hint">{t('how.figureHint')}</span>
+          </div>
+        </Reveal>
+        <Reveal as="ol" className="rhythm-list">
+          {items.map((item, index) => (
+            <li key={item.title}>
+              <span className="rhythm-dot">{index + 1}</span>
+              <div>
+                <h3>{item.title}</h3>
+                <p>{item.body}</p>
+              </div>
+            </li>
+          ))}
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+
+export function Faq({ t }) {
+  const items = t('faq.items', []);
+  return (
+    <section id="faq" className="section faq-section" aria-labelledby="faq-heading">
+      <Reveal className="section-heading narrow">
+        <p className="eyebrow">{t('faq.eyebrow')}</p>
+        <h2 id="faq-heading">{t('faq.title')}</h2>
+      </Reveal>
+      <div className="faq-layout">
+        <Reveal className="faq-panel">
+          <div className="faq-list">
+            {items.map((item, index) => (
+              <details className="faq-item" key={item.q} open={index === 0}>
+                <summary>
+                  <span className="faq-index">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="faq-question">{item.q}</span>
+                </summary>
+                <p className="faq-answer">{item.a}</p>
+              </details>
+            ))}
+          </div>
+        </Reveal>
+        <Reveal className="faq-figure-panel">
+          <Query
+            className="faq-figure"
+            intensity={0.6}
+            play
+            aria-label={t('faq.figureLabel')}
+          />
+          <div className="faq-figure-meta">
+            <span className="faq-figure-caption">{t('faq.figureCaption')}</span>
+            <span className="faq-figure-hint">{t('faq.figureHint')}</span>
+          </div>
+        </Reveal>
+      </div>
+    </section>
   );
 }
 

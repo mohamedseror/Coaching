@@ -9,6 +9,7 @@ import { packages } from '../data/content.js';
 import { usePackageOverrides, useStorageUrl } from '../hooks/useFirestoreCollection.js';
 import { SaveButton } from '../components/SaveButton.jsx';
 import { getPackageText, getPackageDurationMonths, getPackageDurationText, toFiniteOrZero, calcPlanMealTotals, calcPlanDayTotals, normalizeProgressChart, formatMetricValue, getMetricProjection, getProjectionCopy, formatPercent, postureOptions, calculateBmrTdee } from '../lib/appHelpers.jsx';
+import { Plot } from '@lucasmarkes/hairline/react';
 
 export const buildAiWelcomeMessage = (t) => ({
   role: 'assistant',
@@ -193,7 +194,7 @@ export function ClientFilesSection({ files, isAdmin, language, onDelete, onUploa
 
       {(!files || files.length === 0) ? (
         <div className="empty-state-box">
-          <FileText size={32} />
+          <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
           <p>{t('admin.files.empty', 'No files shared yet.')}</p>
         </div>
       ) : (

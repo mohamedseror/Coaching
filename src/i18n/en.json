@@ -145,7 +145,8 @@
     "fallbackCaption": "Photos pending upload",
     "before": "Before",
     "after": "After",
-    "empty": "Results will appear here soon."
+    "empty": "Results will appear here soon.",
+    "emptyFigureLabel": "A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them."
   },
   "how": {
     "eyebrow": "How it works",
@@ -196,7 +197,10 @@
         "q": "What do I need to start?",
         "a": "A phone with internet access and an InstaPay or Vodafone Cash account for payment. Workouts adapt to home or gym training."
       }
-    ]
+    ],
+    "figureLabel": "A question mark on a plinth whose hook turns toward the pointer and whose dot rolls after it.",
+    "figureCaption": "A question, held from every angle.",
+    "figureHint": "Move your pointer over the figure"
   },
   "checkout": {
     "eyebrow": "Checkout",
@@ -495,7 +499,8 @@
       "loggedDays": "logged days",
       "noRecentLogs": "No recent logs",
       "recentTrend": "Recent trend",
-      "trendStable": "Recent trend stable"
+      "trendStable": "Recent trend stable",
+      "emptyFigureLabel": "A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them."
     },
     "myProgress": "My progress photos",
     "myProgressHint": "Your before/after photos appear here after Malek uploads them from the admin dashboard.",
@@ -718,7 +723,9 @@
     "projectionLabel": "Target projection",
     "projectionMovingAway": "Your recent trend is moving away from the target, so no projection is shown yet.",
     "projectionTargetReached": "Target reached.",
-    "stepsUnit": "steps"
+    "stepsUnit": "steps",
+    "emptyFigureLabel": "A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them.",
+    "figureSettleLabel": "An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears."
   },
   "admin": {
     "title": "Admin Control Center",
@@ -1280,7 +1287,8 @@
     "packagesSummaryHint": "Packages, pricing, discounts, and offers are managed in one place. Public pricing updates as soon as you save there.",
     "saveError": "Failed to submit plan proposal.",
     "savedLabel": "Saved",
-    "selectFood": "Select food..."
+    "selectFood": "Select food...",
+    "emptyFigureLabel": "A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them."
   },
   "footer": {
     "tagline": "Online coaching from Egypt, built for honest progress worldwide.",
@@ -1292,5 +1300,8 @@
     "privacy": "Privacy Policy",
     "terms": "Terms of Service",
     "refund": "Refund Policy"
+  },
+  "common": {
+    "figureSettleLabel": "An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears."
   }
 }

@@ -14,14 +14,14 @@ import { useHeaderVisibility } from './hooks/useHeaderVisibility.js';
 
 import { PhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
-import { Relay } from "@lucasmarkes/hairline/react";
 import AnimatedBackground from './components/AnimatedBackground.jsx';
 
 import { NotificationBell } from './components/NotificationBell.jsx';
 
 import { formatEgp, getPackageText, parseRoute, buildRoutePath, timestampToMillis, getPackageDurationMonths, getPackageDurationText, isPackageActive, getActivePackagePromotion, getPackageFriendsOffer, getPromotionCopy, getFriendsOfferCopy, OfferCountdown, OfferSubscriberProgress, createPackageSnapshot, isSubscriptionExpired } from './lib/appHelpers.jsx';
 import { applySeoMeta } from './lib/seo.js';
-import { Modal, EmMark, Hero, About, Packages, Gallery, Reveal } from './components/shared.jsx';
+import { Settle } from '@lucasmarkes/hairline/react';
+import { Modal, EmMark, Hero, About, Packages, Gallery, HowItWorks, Faq } from './components/shared.jsx';
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel.jsx'));
 const Legal = lazy(() => import('./pages/Legal.jsx'));
@@ -156,6 +156,12 @@ function App() {
       {routeNotFound ? (
         <main className="section">
           <div className="guard-panel">
+            <Settle
+              className="figure-stage figure-stage--sm"
+              intensity={0.6}
+              play
+              aria-label={t('common.figureSettleLabel', 'An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears.')}
+            />
             <h1>{t('notFound.title', 'Page not found')}</h1>
             <p>{t('notFound.body', "This page doesn't exist or was moved.")}</p>
             <button className="primary-action" type="button" onClick={() => { setRouteNotFound(false); goTo('home'); }}>
@@ -467,68 +473,6 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
         )}
       </div>
     </header>
-  );
-}
-
-function HowItWorks({ t }) {
-  const items = t('how.items', []);
-  return (
-    <section className="section how-section" aria-labelledby="how-heading">
-      <Reveal className="section-heading narrow">
-        <p className="eyebrow">{t('how.eyebrow')}</p>
-        <h2 id="how-heading">{t('how.title')}</h2>
-      </Reveal>
-      <div className="how-layout">
-        <Reveal className="how-figure-panel">
-          <Relay
-            className="how-figure"
-            intensity={0.62}
-            play
-            aria-label={t('how.figureLabel')}
-          />
-          <div className="how-figure-meta">
-            <span className="how-figure-caption">{t('how.figureCaption')}</span>
-            <span className="how-figure-hint">{t('how.figureHint')}</span>
-          </div>
-        </Reveal>
-        <Reveal as="ol" className="rhythm-list">
-          {items.map((item, index) => (
-            <li key={item.title}>
-              <span className="rhythm-dot">{index + 1}</span>
-              <div>
-                <h3>{item.title}</h3>
-                <p>{item.body}</p>
-              </div>
-            </li>
-          ))}
-        </Reveal>
-      </div>
-    </section>
-  );
-}
-
-function Faq({ t }) {
-  const items = t('faq.items', []);
-  return (
-    <section id="faq" className="section faq-section" aria-labelledby="faq-heading">
-      <Reveal className="section-heading narrow">
-        <p className="eyebrow">{t('faq.eyebrow')}</p>
-        <h2 id="faq-heading">{t('faq.title')}</h2>
-      </Reveal>
-      <Reveal className="faq-panel">
-        <div className="faq-list">
-          {items.map((item, index) => (
-            <details className="faq-item" key={item.q} open={index === 0}>
-              <summary>
-                <span className="faq-index">{String(index + 1).padStart(2, '0')}</span>
-                <span className="faq-question">{item.q}</span>
-              </summary>
-              <p className="faq-answer">{item.a}</p>
-            </details>
-          ))}
-        </div>
-      </Reveal>
-    </section>
   );
 }
 

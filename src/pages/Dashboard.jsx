@@ -12,6 +12,7 @@ import { DailyTrackerComponent } from '../components/DailyTrackerComponent.jsx';
 import { addLocalDays, formatLocalDate, recentLocalDateRange } from '../utils/dateUtils.js';
 import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYTICS_WINDOW_DAYS, chunkArray, buildDailyLogIds, getDailyLogMetricValue, createDailyAnalyticsChart, getCoachAuthoredChart, createProgressSummary } from '../lib/appHelpers.jsx';
 import { TransformationCard } from '../components/shared.jsx';
+import { Plot, Settle } from '@lucasmarkes/hairline/react';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
 
 export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
@@ -438,7 +439,12 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
 
       {needsVerification ? (
         <div className="verify-panel">
-          <Lock size={26} />
+          <Settle
+            className="figure-stage figure-stage--sm"
+            intensity={0.6}
+            play
+            aria-label={t('dashboard.figureSettleLabel', 'An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears.')}
+          />
           <h2>{t('dashboard.verifyTitle')}</h2>
           <p>{t('dashboard.verifyBody')}</p>
           <p style={{ color: 'red' }}>{t('dashboard.verifySpamNote')}</p>
@@ -449,7 +455,12 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
         </div>
       ) : !isAdmin && profile?.accountApproved === false ? (
         <div className="verify-panel">
-          <Lock size={26} />
+          <Settle
+            className="figure-stage figure-stage--sm"
+            intensity={0.6}
+            play
+            aria-label={t('dashboard.figureSettleLabel', 'An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears.')}
+          />
           <h2>{t('dashboard.accountPendingTitle', 'Account pending approval')}</h2>
           <p>{t('dashboard.accountPendingBody', 'Your account is under review. Once the coach approves it, you will be able to choose a package and submit payment.')}</p>
           <button
@@ -470,7 +481,12 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
         </div>
       ) : !isAdmin && (!hasActiveSubscription || subscriptionExpired) ? (
         <div className="verify-panel">
-          <Lock size={26} />
+          <Settle
+            className="figure-stage figure-stage--sm"
+            intensity={0.6}
+            play
+            aria-label={t('dashboard.figureSettleLabel', 'An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears.')}
+          />
           <h2>{hadPriorSubscription ? t('dashboard.expiredTitle', 'Subscription ended') : t('dashboard.pendingTitle')}</h2>
           <p>{hadPriorSubscription ? t('dashboard.expiredBody', 'Your coaching period has ended. Pick a package below to renew — your details are saved, just upload the new receipt.') : t('dashboard.pendingBody')}</p>
           {myReservations.length > 0 && myReservations[0].status === 'pending' ? (
@@ -675,7 +691,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : (
                   <div className="empty-state-box">
-                    <Apple size={32} />
+                    <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
                     <p>{t('dashboard.nutrition.noPlanAssigned', 'No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!')}</p>
                   </div>
                 )}
@@ -874,7 +890,12 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   <ProgressChart chart={dailyAnalyticsChart} label={dailyAnalyticsChart.title} language={language} t={t} />
                 ) : (
                   <div className="empty-state-box">
-                    <BarChart3 size={32} />
+                    <Plot
+                      className="figure-stage figure-stage--sm"
+                      intensity={0.55}
+                      play
+                      aria-label={t('dashboard.progress.emptyFigureLabel', 'A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them.')}
+                    />
                     <p>{t('dashboard.progress.noDailyDataYet', 'No daily tracker data yet. Log meals, water, weight, or activity to build your analytics.')}</p>
                   </div>
                 )}
@@ -927,7 +948,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : (
                   <div className="empty-state-box">
-                    <ImageIcon size={32} />
+                    <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
                     <p>{t('dashboard.transformations.noPhotosYet', 'No transformation photos uploaded yet. Progress photos will be updated during your periodic review.')}</p>
                   </div>
                 )}
@@ -988,7 +1009,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : videos.length === 0 ? (
                   <div className="empty-state-box">
-                    <Video size={32} />
+                    <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
                     <p>{t('dashboard.training.noVideos', 'No exercise videos published for this tier yet.')}</p>
                   </div>
                 ) : (
