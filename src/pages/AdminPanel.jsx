@@ -3500,7 +3500,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
             </div>
             {pendingReservations.length === 0 && pendingProposedPlans.length === 0 && pendingAccountClients.length === 0 ? (
               <div className="empty-state-box">
-                <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
+                <Plot className="figure-stage" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                 <p>{t('admin.overview.noAlerts', 'All caught up! No urgent pending actions requiring your attention.')}</p>
               </div>
             ) : (
@@ -3733,7 +3733,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                       </div>
                     ) : (
                       <div className="empty-state-box">
-                        <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
+                        <Plot className="figure-stage" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                         <p>{t('admin.clientMgmt.noAssessmentPhotos', 'No assessment photos uploaded yet. They appear here once the client completes onboarding.')}</p>
                       </div>
                     )}
@@ -4815,7 +4815,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
 
             {pendingReservations.length === 0 && pendingProposedPlans.length === 0 ? (
               <div className="empty-state-box">
-                <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
+                <Plot className="figure-stage" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                 <p>{t('admin.requestsInbox.noRequests', 'No pending requests in your inbox.')}</p>
               </div>
             ) : (
@@ -5199,7 +5199,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
 
             {notifications.length === 0 ? (
               <div className="empty-state-box">
-                <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
+                <Plot className="figure-stage" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                 <p>{t('admin.notificationsCenter.noNotifications', 'No notifications yet.')}</p>
               </div>
             ) : (

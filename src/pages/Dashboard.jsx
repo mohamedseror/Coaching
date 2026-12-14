@@ -1,7 +1,7 @@
 // Client dashboard (route: /dashboard/*).
 
 import { useEffect, useState } from 'react';
-import { Activity, Apple, ArrowLeft, BarChart3, Bot, Calendar, Dumbbell, FileText, Flame, ImageIcon, Info, LayoutDashboard, Lock, Plus, RotateCcw, Send, Shield, Sparkles, Target, UserRound, Utensils, Video } from 'lucide-react';
+import { Activity, Apple, ArrowLeft, BarChart3, Bot, Calendar, Coffee, Dumbbell, FileText, Fish, Flame, ImageIcon, Info, LayoutDashboard, Lock, Plus, RotateCcw, Salad, Send, Shield, Sparkles, Target, UserRound, Utensils, Video } from 'lucide-react';
 import { useAuth } from '../providers/AuthProvider.jsx';
 import { basisWeight, calcTargets, targetsMoved } from '../utils/nutritionEngine.js';
 import { addDoc, askAiCoach, collection, db, documentId, doc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from '../firebase';
@@ -12,7 +12,7 @@ import { DailyTrackerComponent } from '../components/DailyTrackerComponent.jsx';
 import { addLocalDays, formatLocalDate, recentLocalDateRange } from '../utils/dateUtils.js';
 import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYTICS_WINDOW_DAYS, chunkArray, buildDailyLogIds, getDailyLogMetricValue, createDailyAnalyticsChart, getCoachAuthoredChart, createProgressSummary } from '../lib/appHelpers.jsx';
 import { TransformationCard } from '../components/shared.jsx';
-import { Plot, Settle } from '@lucasmarkes/hairline/react';
+import { Basket, Plot, Settle } from '@lucasmarkes/hairline/react';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
 
 export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
@@ -691,8 +691,14 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : (
                   <div className="empty-state-box">
-                    <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
+                    <Basket className="figure-stage" intensity={0.5} play aria-label={t('dashboard.nutrition.emptyFigureLabel', 'An empty wire shopping basket on a bare floor, tilting as the pointer nears.')} />
                     <p>{t('dashboard.nutrition.noPlanAssigned', 'No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!')}</p>
+                    <ul className="meal-slot-row" aria-hidden="true">
+                      <li className="meal-slot"><Coffee size={15} /><span>{t('dashboard.nutrition.emptySlotsBreakfast', 'Breakfast')}</span></li>
+                      <li className="meal-slot"><Salad size={15} /><span>{t('dashboard.nutrition.emptySlotsLunch', 'Lunch')}</span></li>
+                      <li className="meal-slot"><Fish size={15} /><span>{t('dashboard.nutrition.emptySlotsDinner', 'Dinner')}</span></li>
+                    </ul>
+                    <p className="meal-slot-hint">{t('dashboard.nutrition.emptySlotsHint', 'Your meals land here once the plan goes live.')}</p>
                   </div>
                 )}
               </section>
@@ -891,7 +897,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                 ) : (
                   <div className="empty-state-box">
                     <Plot
-                      className="figure-stage figure-stage--sm"
+                      className="figure-stage"
                       intensity={0.55}
                       play
                       aria-label={t('dashboard.progress.emptyFigureLabel', 'A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them.')}
@@ -948,7 +954,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : (
                   <div className="empty-state-box">
-                    <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
+                    <Plot className="figure-stage" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
                     <p>{t('dashboard.transformations.noPhotosYet', 'No transformation photos uploaded yet. Progress photos will be updated during your periodic review.')}</p>
                   </div>
                 )}
@@ -1009,7 +1015,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : videos.length === 0 ? (
                   <div className="empty-state-box">
-                    <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
+                    <Plot className="figure-stage" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
                     <p>{t('dashboard.training.noVideos', 'No exercise videos published for this tier yet.')}</p>
                   </div>
                 ) : (

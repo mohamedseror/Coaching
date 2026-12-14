@@ -194,7 +194,7 @@ export function ClientFilesSection({ files, isAdmin, language, onDelete, onUploa
 
       {(!files || files.length === 0) ? (
         <div className="empty-state-box">
-          <Plot className="figure-stage figure-stage--sm" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
+          <Plot className="figure-stage" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
           <p>{t('admin.files.empty', 'No files shared yet.')}</p>
         </div>
       ) : (

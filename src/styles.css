@@ -6126,6 +6126,44 @@ details.admin-disclosure > summary {
   font-size: 0.92rem;
 }
 
+/* Nutrition empty state: the basket sits above three waiting meal slots, so the
+   card says "no plan yet" and shows what is going to fill it. */
+.meal-slot-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meal-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border: 1px dashed color-mix(in srgb, var(--brass) 48%, transparent);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.meal-slot svg {
+  color: var(--brass);
+}
+
+.meal-slot-hint {
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+.empty-state-box p.meal-slot-hint {
+  font-size: 0.78rem;
+}
+
 /* Pulse animation for AI thinking */
 .pulse {
   animation: pulse-anim 1.5s infinite ease-in-out;
