@@ -13,7 +13,6 @@ import { addLocalDays, formatLocalDate, recentLocalDateRange } from '../utils/da
 import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYTICS_WINDOW_DAYS, chunkArray, buildDailyLogIds, getDailyLogMetricValue, createDailyAnalyticsChart, getCoachAuthoredChart, createProgressSummary } from '../lib/appHelpers.jsx';
 import { TransformationCard } from '../components/shared.jsx';
 import { Plot, Settle } from '@lucasmarkes/hairline/react';
-import nutritionEmpty from '../assets/nutrition-empty.png';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
 
 export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
@@ -678,16 +677,6 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                 <div className="panel-title">
                   <Apple size={20} />
                   <h2>{t('dashboard.nutrition.assignedPlanTitle', 'Coach-assigned meal plan')}</h2>
-                </div>
-                <div className="nutrition-photo-frame">
-                  <div className="nutrition-photo-window">
-                    <img
-                      src={nutritionEmpty}
-                      alt={t('dashboard.nutrition.emptyFigureLabel', 'A premium grocery basket filled with fresh vegetables.')}
-                      className="nutrition-empty-photo"
-                      loading="lazy"
-                    />
-                  </div>
                 </div>
                 {loadingPlan ? (
                   <p className="admin-hint">{t('dashboard.loading', 'Loading plan...')}</p>
