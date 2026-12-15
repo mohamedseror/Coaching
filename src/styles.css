@@ -2025,9 +2025,9 @@ blockquote {
   max-width: 190px;
 }
 
-/* Photoreal nutrition empty-state basket: a real 3D image inside a soft frame,
-   with an idle float and a pointer tilt. The image fills the frame and never
-   spills past its rounded corners. */
+/* Photoreal nutrition empty-state basket: a 3D turntable that spins 360°.
+   Loose produce sits inside the basket mouth and slides with pointer hover,
+   clipped so it can never leave the basket area. */
 .nutrition-basket-frame {
   position: relative;
   width: min(100%, 320px);
@@ -2035,47 +2035,110 @@ blockquote {
   overflow: hidden;
   border-radius: 22px;
   border: 1px solid color-mix(in srgb, var(--brass) 32%, transparent);
-  background: #efe5d2;
-  box-shadow: 0 10px 28px rgba(26, 19, 10, 0.08);
+  background: radial-gradient(120% 90% at 50% 20%, #f6efe3 0%, #e7dbc6 58%, #dccfb8 100%);
+  box-shadow: 0 12px 30px rgba(26, 19, 10, 0.1);
   isolation: isolate;
+  perspective: 1100px;
+  touch-action: none;
 }
 
-.nutrition-basket-float {
-  animation: nutrition-basket-float 7.5s ease-in-out infinite;
+.nutrition-basket-scene {
+  position: relative;
+  padding: 10px;
+  transform-style: preserve-3d;
+}
+
+.nutrition-basket-turntable {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.2 / 1;
+  transform-style: preserve-3d;
+  transform: rotateX(8deg) rotateY(-18deg);
+  transition: transform 120ms ease-out;
   will-change: transform;
 }
 
-.nutrition-basket-frame:hover .nutrition-basket-float {
-  animation-play-state: paused;
+.nutrition-basket-turntable.is-active {
+  transition: transform 60ms linear;
+}
+
+
+.nutrition-basket-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+
+.nutrition-basket-face--front {
+  transform: translateZ(2px);
+}
+
+.nutrition-basket-face--back {
+  transform: rotateY(180deg) translateZ(2px);
+  filter: saturate(0.82) brightness(0.96);
 }
 
 .nutrition-basket-image {
   display: block;
   width: 100%;
-  height: auto;
-  transform-origin: 50% 65%;
-  transition: transform 220ms ease-out;
+  height: 100%;
+  object-fit: contain;
   user-select: none;
+  pointer-events: none;
+  filter: drop-shadow(0 16px 18px rgba(30, 18, 8, 0.2));
 }
 
-@keyframes nutrition-basket-float {
-  0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); }
-  25% { transform: translateY(-5px) rotate(-0.35deg) scale(1.004); }
-  50% { transform: translateY(-2px) rotate(0.25deg) scale(1.002); }
-  75% { transform: translateY(-6px) rotate(-0.15deg) scale(1.005); }
+.nutrition-basket-items {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(18px);
+  pointer-events: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.nutrition-basket-items-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.nutrition-basket-items-shift {
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.nutrition-basket-glow {
+  position: absolute;
+  inset: auto 10% 6% 10%;
+  height: 16%;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, rgba(45, 28, 12, 0.22), rgba(45, 28, 12, 0));
+  filter: blur(2px);
+  pointer-events: none;
+  transform: translateZ(-30px);
 }
 
 :root[data-theme='dark'] .nutrition-basket-frame {
-  background: #1a1713;
+  background: radial-gradient(120% 90% at 50% 20%, #2a2520 0%, #1d1915 60%, #151210 100%);
   border-color: color-mix(in srgb, var(--brass) 38%, transparent);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-theme='dark'] .nutrition-basket-image {
+  filter: drop-shadow(0 16px 20px rgba(0, 0, 0, 0.42)) saturate(0.92) brightness(0.95);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nutrition-basket-float {
-    animation: none;
+  .nutrition-basket-turntable,
+  .nutrition-basket-turntable.is-active {
+    transition: none;
+    transform: rotateX(8deg) rotateY(-18deg);
   }
-  .nutrition-basket-image {
+  .nutrition-basket-items-shift {
     transition: none;
   }
 }
