@@ -2025,8 +2025,9 @@ blockquote {
   max-width: 190px;
 }
 
-/* Nutrition empty state: a 3D bowl that spins 360° with the cursor.
-   Loose items sit inside the bowl and slide on hover, clipped to the opening. */
+/* Nutrition empty state: on-brand Hairline basket on a 3D turntable.
+   Hover spins it 360° (cursor-driven). A few colorful items sit inside the
+   basket and slide left/right on hover, clipped to the basket opening. */
 .nutrition-basket-frame {
   position: relative;
   width: min(100%, 320px);
@@ -2034,51 +2035,50 @@ blockquote {
   overflow: hidden;
   border-radius: 22px;
   border: 1px solid color-mix(in srgb, var(--brass) 32%, transparent);
-  background: radial-gradient(120% 90% at 50% 15%, #f7f1e6 0%, #ebe1ce 55%, #dfd2bc 100%);
+  background: radial-gradient(120% 90% at 50% 15%, #f7f1e6 0%, #ece2ce 58%, #e1d5be 100%);
   box-shadow: 0 12px 30px rgba(26, 19, 10, 0.1);
   isolation: isolate;
   perspective: 1100px;
   touch-action: none;
+  cursor: grab;
+}
+
+.nutrition-basket-frame:active {
+  cursor: grabbing;
 }
 
 .nutrition-basket-scene {
   position: relative;
-  padding: 14px 10px 6px;
+  padding: 10px 8px 4px;
   transform-style: preserve-3d;
 }
 
 .nutrition-basket-turntable {
   position: relative;
   width: 100%;
-  aspect-ratio: 1.25 / 1;
   transform-style: preserve-3d;
-  transform: rotateX(var(--pitch, 10deg)) rotateY(var(--yaw, -24deg));
+  transform: rotateX(var(--pitch, 8deg)) rotateY(var(--yaw, -20deg));
   transition: transform 120ms ease-out;
   will-change: transform;
 }
 
-.nutrition-basket-turntable.is-active {
-  transition: transform 60ms linear;
-}
-
-.nutrition-bowl-svg {
+.nutrition-basket-figure-wrap {
+  position: relative;
   width: 100%;
-  height: 100%;
+}
+
+.nutrition-basket-figure-wrap > svg {
   display: block;
-  filter: drop-shadow(0 14px 14px rgba(30, 18, 8, 0.18));
+  width: 100%;
+  height: auto;
 }
 
-.nutrition-basket-items-shift {
-  transform: translate(var(--item-x, 0px), var(--item-y, 0px));
-  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.nutrition-basket-glow {
+.nutrition-basket-floor-shadow {
   position: absolute;
-  inset: auto 12% 5% 12%;
-  height: 14%;
+  inset: auto 16% 5% 16%;
+  height: 12%;
   border-radius: 999px;
-  background: radial-gradient(closest-side, rgba(45, 28, 12, 0.2), rgba(45, 28, 12, 0));
+  background: radial-gradient(closest-side, rgba(45, 28, 12, 0.18), rgba(45, 28, 12, 0));
   filter: blur(2px);
   pointer-events: none;
 }
@@ -2089,19 +2089,10 @@ blockquote {
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.38);
 }
 
-:root[data-theme='dark'] .nutrition-bowl-svg {
-  filter: drop-shadow(0 14px 16px rgba(0, 0, 0, 0.45)) saturate(0.9) brightness(0.96);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .nutrition-basket-turntable,
-  .nutrition-basket-turntable.is-active {
+  .nutrition-basket-turntable {
     transition: none;
-    transform: rotateX(10deg) rotateY(-24deg);
-  }
-  .nutrition-basket-items-shift {
-    transform: translate(0, 0);
-    transition: none;
+    transform: rotateX(8deg) rotateY(-20deg);
   }
 }
 
