@@ -679,6 +679,12 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   <Apple size={20} />
                   <h2>{t('dashboard.nutrition.assignedPlanTitle', 'Coach-assigned meal plan')}</h2>
                 </div>
+                <img
+                  src={nutritionEmpty}
+                  alt={t('dashboard.nutrition.emptyFigureLabel', 'A premium grocery basket filled with fresh vegetables.')}
+                  className="nutrition-empty-photo"
+                  loading="lazy"
+                />
                 {loadingPlan ? (
                   <p className="admin-hint">{t('dashboard.loading', 'Loading plan...')}</p>
                 ) : assignedMeals.length > 0 || assignedPlan ? (
@@ -692,12 +698,6 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : (
                   <div className="empty-state-box nutrition-empty-state">
-                    <img
-                      src={nutritionEmpty}
-                      alt={t('dashboard.nutrition.emptyFigureLabel', 'A premium grocery basket filled with fresh vegetables.')}
-                      className="nutrition-empty-photo"
-                      loading="lazy"
-                    />
                     <p>{t('dashboard.nutrition.noPlanAssigned', 'No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!')}</p>
                     <ul className="meal-slot-row" aria-hidden="true">
                       <li className="meal-slot"><Coffee size={15} /><span>{t('dashboard.nutrition.emptySlotsBreakfast', 'Breakfast')}</span></li>
