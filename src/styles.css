@@ -2025,62 +2025,59 @@ blockquote {
   max-width: 190px;
 }
 
-/* The market haul inside the nutrition basket. Each item carries its own colour,
-   kept muted so the produce sits on the paper instead of shouting over it; the
-   ribs and contact shadows stay in the figure's own line colour. */
-.figure-stage .haul-cabbage {
-  fill: #dbe6c8;
-  stroke: #78905a;
+/* Photoreal nutrition empty-state basket: a real 3D image inside a soft frame,
+   with an idle float and a pointer tilt. The image fills the frame and never
+   spills past its rounded corners. */
+.nutrition-basket-frame {
+  position: relative;
+  width: min(100%, 320px);
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--brass) 32%, transparent);
+  background: #efe5d2;
+  box-shadow: 0 10px 28px rgba(26, 19, 10, 0.08);
+  isolation: isolate;
 }
 
-.figure-stage .haul-leaf {
-  fill: #c9d9ac;
-  stroke: #6d874d;
+.nutrition-basket-float {
+  animation: nutrition-basket-float 7.5s ease-in-out infinite;
+  will-change: transform;
 }
 
-.figure-stage .haul-carrot {
-  fill: #eac79a;
-  stroke: #b3814a;
+.nutrition-basket-frame:hover .nutrition-basket-float {
+  animation-play-state: paused;
 }
 
-.figure-stage .haul-tomato {
-  fill: #e3a794;
-  stroke: #b56a56;
+.nutrition-basket-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform-origin: 50% 65%;
+  transition: transform 220ms ease-out;
+  user-select: none;
 }
 
-.figure-stage .haul-stem {
-  fill: none;
-  stroke: #6d874d;
+@keyframes nutrition-basket-float {
+  0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); }
+  25% { transform: translateY(-5px) rotate(-0.35deg) scale(1.004); }
+  50% { transform: translateY(-2px) rotate(0.25deg) scale(1.002); }
+  75% { transform: translateY(-6px) rotate(-0.15deg) scale(1.005); }
 }
 
-.figure-stage .haul-line,
-.figure-stage .haul-shadow {
-  fill: none;
-  stroke: var(--hairline-lo);
+:root[data-theme='dark'] .nutrition-basket-frame {
+  background: #1a1713;
+  border-color: color-mix(in srgb, var(--brass) 38%, transparent);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
 }
 
-:root[data-theme='dark'] .figure-stage .haul-cabbage {
-  fill: #2b3527;
-  stroke: #89a768;
-}
-
-:root[data-theme='dark'] .figure-stage .haul-leaf {
-  fill: #26301f;
-  stroke: #7d9b5a;
-}
-
-:root[data-theme='dark'] .figure-stage .haul-carrot {
-  fill: #3d2f1e;
-  stroke: #c9995f;
-}
-
-:root[data-theme='dark'] .figure-stage .haul-tomato {
-  fill: #412522;
-  stroke: #cd7f68;
-}
-
-:root[data-theme='dark'] .figure-stage .haul-stem {
-  stroke: #7d9b5a;
+@media (prefers-reduced-motion: reduce) {
+  .nutrition-basket-float {
+    animation: none;
+  }
+  .nutrition-basket-image {
+    transition: none;
+  }
 }
 
 @media (max-width: 1020px) {

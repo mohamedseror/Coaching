@@ -692,7 +692,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 ) : (
                   <div className="empty-state-box">
-                    <NutritionBasket className="figure-stage" label={t('dashboard.nutrition.emptyFigureLabel', 'An empty wire shopping basket on a bare floor, tilting as the pointer nears.')} />
+                    <NutritionBasket label={t('dashboard.nutrition.emptyFigureLabel', 'A premium grocery basket filled with fresh vegetables.')} />
                     <p>{t('dashboard.nutrition.noPlanAssigned', 'No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!')}</p>
                     <ul className="meal-slot-row" aria-hidden="true">
                       <li className="meal-slot"><Coffee size={15} /><span>{t('dashboard.nutrition.emptySlotsBreakfast', 'Breakfast')}</span></li>
