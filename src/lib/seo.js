@@ -33,17 +33,27 @@ export const ROUTE_CONTENT = {
       description: 'الشروط التي تحكم استخدامك لإليفيت مع مالك، بما في ذلك الاشتراكات والمدفوعات وقواعد الحساب.',
     },
   },
-  refund: {
+    refund: {
     en: {
-      title: `Refund Policy · ${SITE_NAME}`,
+      title: `Refund Policy — ${SITE_NAME}`,
       description: `When refunds are available for ${SITE_NAME} plans and how to request one.`,
     },
     ar: {
-      title: `سياسة الاسترداد · ${SITE_NAME}`,
-      description: 'الحالات التي يمكن فيها استرداد مبلغ الاشتراك في إليفيت مع مالك وطريقة تقديم الطلب.',
+      title: `سياسة الاسترداد — ${SITE_NAME}`,
+      description: 'متى يمكن استرداد مبلغ الاشتراك في Elevate with Malek وكيف تطلب ذلك.',
     },
   },
-  dashboard: {
+  support: {
+    en: {
+      title: `Support — ${SITE_NAME}`,
+      description: 'Contact Elevate with Malek support. Send your name, email, phone number, and message and we will get back to you.',
+    },
+    ar: {
+      title: `الدعم — ${SITE_NAME}`,
+      description: 'تواصل مع دعم Elevate with Malek. ابعت اسمك وإيميلك ورقمك ورسالتك وهنرد عليك.',
+    },
+  },
+dashboard: {
     en: {
       title: `Client Dashboard · ${SITE_NAME}`,
       description: 'Private client area for daily loops, meal plans, progress, files, and subscriptions.',

@@ -25,6 +25,7 @@ import { Modal, EmMark, Hero, About, Packages, Gallery, HowItWorks, Faq } from '
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel.jsx'));
 const Legal = lazy(() => import('./pages/Legal.jsx'));
+const SupportPage = lazy(() => import('./pages/SupportPage.jsx'));
 function App() {
   const { t, language, dir, setLanguage } = useLanguage();
   const { user, profile, isAdmin, loading: authLoading, logout } = useAuth();
@@ -169,13 +170,18 @@ function App() {
             </button>
           </div>
         </main>
+      ) : view === 'support' ? (
+        <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('admin.loading')}</p></div></main>}>
+          <SupportPage onBack={() => goTo('home')} t={t} language={language} />
+        </Suspense>
       ) : view === 'legal' ? (
         <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('admin.loading')}</p></div></main>}>
           <Legal
             type={legalTab}
             language={language}
             onBack={() => { setRouteNotFound(false); goTo('home'); }}
-            onLegal={(type) => { setRouteNotFound(false); setLegalTab(type); window.history.pushState(null, '', buildRoutePath('legal', type)); }}
+            onSupport={() => { setRouteNotFound(false); setView('support'); window.history.pushState(null, '', buildRoutePath('support')); window.scrollTo({ top: 0, behavior: 'instant' }); }}
+        onLegal={(type) => { setRouteNotFound(false); setLegalTab(type); window.history.pushState(null, '', buildRoutePath('legal', type)); }}
             t={t}
           />
         </Suspense>
@@ -264,6 +270,7 @@ function App() {
 
       <Footer
         t={t}
+        onSupport={() => { setRouteNotFound(false); setView('support'); window.history.pushState(null, '', buildRoutePath('support')); window.scrollTo({ top: 0, behavior: 'instant' }); }}
         onLegal={(type) => {
           setRouteNotFound(false);
           setLegalTab(type);
@@ -1253,7 +1260,7 @@ function AuthSection({ onDashboard, setOpen, t }) {
   );
 }
 
-function Footer({ t, onLegal }) {
+function Footer({ t, onLegal, onSupport }) {
   return (
     <footer className="site-footer">
       <div className="brand-mark footer-brand">
@@ -1313,11 +1320,13 @@ function Footer({ t, onLegal }) {
         </a>
       </div>
 
-      <div className="footer-legal">
+            <div className="footer-legal">
+        <a href="/support" onClick={(event) => { event.preventDefault(); onSupport?.(); }}>{t('footer.support', 'Support')}</a>
+        <span>·</span>
         <a href="/privacy" onClick={(event) => { event.preventDefault(); onLegal?.('privacy'); }}>{t('footer.privacy', 'Privacy Policy')}</a>
-        <span>•</span>
+        <span>·</span>
         <a href="/terms" onClick={(event) => { event.preventDefault(); onLegal?.('terms'); }}>{t('footer.terms', 'Terms of Service')}</a>
-        <span>•</span>
+        <span>·</span>
         <a href="/refund" onClick={(event) => { event.preventDefault(); onLegal?.('refund'); }}>{t('footer.refund', 'Refund Policy')}</a>
       </div>
       <span>© 2026 Elevate with Malek. {t('footer.rights')}</span>

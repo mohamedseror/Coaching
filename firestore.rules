@@ -227,6 +227,27 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Public support/contact form submissions. Anyone can create a ticket
+    // (no auth required) with a strict field allowlist; only admins can read/manage.
+    match /supportTickets/{ticketId} {
+      allow create: if
+        request.resource.data.keys().hasOnly([
+          'name', 'email', 'phone', 'message', 'status', 'source', 'locale', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasAll([
+          'name', 'email', 'phone', 'message', 'status', 'source', 'locale', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120 &&
+        request.resource.data.email is string && request.resource.data.email.size() > 0 && request.resource.data.email.size() <= 160 &&
+        request.resource.data.phone is string && request.resource.data.phone.size() > 0 && request.resource.data.phone.size() <= 40 &&
+        request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 2000 &&
+        request.resource.data.status == 'new' &&
+        request.resource.data.source == 'support_page' &&
+        request.resource.data.locale in ['ar', 'en'] &&
+        request.resource.data.createdAt == request.time;
+      allow read, update, delete: if isAdmin();
+    }
+
     match /clientFiles/{fileId} {
       allow read: if isAdmin() || (signedIn() && resource.data.clientId == request.auth.uid);
       allow create, update, delete: if isAdmin();

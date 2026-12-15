@@ -75,6 +75,8 @@ export const paymentDetails = {
 export const contactInfo = {
   whatsappNumber: '+201132663036',
   whatsappLink: 'https://wa.me/201132663036',
+  supportEmail: 'mo7ammedreda2002@gmail.com',
+  supportPhone: '+601120893483',
   instagramHandle: 'c0ach.malek',
   instagramLink: 'https://instagram.com/c0ach.malek',
   facebookHandle: 'malek.tarek.449331',

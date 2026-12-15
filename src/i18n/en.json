@@ -938,7 +938,8 @@
         "reservation": "Package Reservation",
         "proposed_plan": "Meal Plan Variation Request",
         "assessment": "New Assessment Submission",
-        "progress_photo": "New Progress Photos"
+        "progress_photo": "New Progress Photos",
+        "support": "Support message"
       }
     },
     "notificationsCenter": {
@@ -1292,7 +1293,14 @@
     "saveError": "Failed to submit plan proposal.",
     "savedLabel": "Saved",
     "selectFood": "Select food...",
-    "emptyFigureLabel": "A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them."
+    "emptyFigureLabel": "A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them.",
+    "support": {
+      "replyEmail": "Reply by email",
+      "markResolved": "Mark resolved",
+      "resolved": "Support ticket marked as resolved.",
+      "reopened": "Support ticket reopened.",
+      "updateFailed": "Failed to update support ticket."
+    }
   },
   "footer": {
     "tagline": "Online coaching from Egypt, built for honest progress worldwide.",
@@ -1303,9 +1311,42 @@
     "rights": "All rights reserved.",
     "privacy": "Privacy Policy",
     "terms": "Terms of Service",
-    "refund": "Refund Policy"
+    "refund": "Refund Policy",
+    "support": "Support"
   },
   "common": {
     "figureSettleLabel": "An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears."
+  },
+  "support": {
+    "eyebrow": "Support",
+    "title": "How can we help?",
+    "subtitle": "Send us your issue or question and we will contact you as soon as possible.",
+    "formTitle": "Send a message",
+    "formBody": "Leave your details and your message/complaint. It will reach the support team and we will follow up with you.",
+    "name": "Full name",
+    "namePlaceholder": "Your name",
+    "email": "Email address",
+    "emailPlaceholder": "name@example.com",
+    "phone": "Phone number",
+    "phonePlaceholder": "01xxxxxxxxx",
+    "message": "Your message / complaint",
+    "messagePlaceholder": "Tell us what happened and how we can help...",
+    "submit": "Send message",
+    "sending": "Sending...",
+    "success": "Your message was sent. We will get back to you soon.",
+    "directTitle": "Direct contact",
+    "emailLabel": "Email",
+    "phoneLabel": "Phone (tech support)",
+    "whatsappLabel": "WhatsApp",
+    "whatsappHint": "Fastest for quick follow-up",
+    "responseTime": "We usually reply as soon as possible.",
+    "privacyNote": "Your details are used only to respond to your request.",
+    "errors": {
+      "required": "Please fill in all fields.",
+      "email": "Please enter a valid email address.",
+      "unavailable": "Support is not available right now. Please email us directly.",
+      "submit": "Could not send your message. Please try again or email us directly."
+    },
+    "sendEmailInstead": "Send by email instead"
   }
 }

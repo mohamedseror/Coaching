@@ -1463,6 +1463,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
   const [uploadingTasks, setUploadingTasks] = useState({});
   const [adminVideos, setAdminVideos] = useState([]);
   const [adminProposedPlans, setAdminProposedPlans] = useState([]);
+  const [supportTickets, setSupportTickets] = useState([]);
 
   // Create Client Notification state
   const [newNotif, setNewNotif] = useState({
@@ -2828,6 +2829,19 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
 
   const pendingReservations = reservations.filter((r) => r.status === 'pending');
   const pendingProposedPlans = adminProposedPlans.filter((p) => p.status === 'pending');
+  const pendingSupportTickets = supportTickets.filter((ticket) => (ticket.status || 'new') === 'new');
+
+  async function updateSupportTicketStatus(ticket, status) {
+    if (!db || !ticket?.id) return;
+    try {
+      await updateDoc(doc(db, 'supportTickets', ticket.id), { status, updatedAt: serverTimestamp() });
+      setSupportTickets((current) => current.map((item) => (item.id === ticket.id ? { ...item, status } : item)));
+      setStatus(status === 'resolved' ? t('admin.support.resolved', 'Support ticket marked as resolved.') : t('admin.support.reopened', 'Support ticket reopened.'));
+    } catch (err) {
+      console.warn('Failed to update support ticket:', err);
+      setStatus(t('admin.support.updateFailed', 'Failed to update support ticket.'));
+    }
+  }
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
   const sixtyDaysAgo = new Date();
@@ -2873,6 +2887,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
   const recentActivity = [
     ...reservations.map((r) => ({ key: `res-${r.id}`, time: docTime(r), kind: 'reservation', title: `${t('admin.requestsInbox.types.reservation', 'Package Reservation')}: ${r.name || t('admin.unknownClient')}`, body: `${r.packageId?.toUpperCase()} · ${r.status}`, tab: 'subscriptions' })),
     ...adminProposedPlans.map((p) => ({ key: `plan-${p.id}`, time: docTime(p), kind: 'plan', title: `${t('admin.requestsInbox.types.proposed_plan', 'Meal Plan Variation Request')}: ${p.userName || 'Client'}`, body: `${p.status}`, tab: 'requests' })),
+    ...supportTickets.map((ticket) => ({ key: `support-${ticket.id}`, time: docTime(ticket), kind: 'support', title: `${t('admin.requestsInbox.types.support', 'Support message')}: ${ticket.name || t('admin.unknownClient')}`, body: `${ticket.status || 'new'}`, tab: 'requests' })),
     ...clients.map((c) => ({ key: `client-${c.id}`, time: docTime(c), kind: 'client', title: `${t('admin.clientMgmt.title', 'Client Directory')}: ${c.displayName || c.email || t('admin.unknownClient')}`, body: `${c.subscriptionStatus || 'pending'}`, tab: 'clients', clientId: c.id }))
   ].sort((a, b) => b.time - a.time).slice(0, 5);
 
@@ -3101,7 +3116,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
       });
     });
     setNotifications(derived);
-  }, [reservations, adminProposedPlans, clients, t]);
+  }, [reservations, adminProposedPlans, supportTickets, clients, t]);
 
   const unreadNotifications = notifications.filter((n) => !readNotificationIds.includes(n.id));
 
@@ -3164,8 +3179,8 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                 {label}
                 {isActive && <span className="tab-shine" aria-hidden="true" />}
               </span>
-              {key === 'requests' && (pendingReservations.length + pendingProposedPlans.length > 0) && (
-                <span className="nav-badge">{pendingReservations.length + pendingProposedPlans.length}</span>
+              {key === 'requests' && (pendingReservations.length + pendingProposedPlans.length + pendingSupportTickets.length > 0) && (
+                <span className="nav-badge">{pendingReservations.length + pendingProposedPlans.length + pendingSupportTickets.length}</span>
               )}
             </button>
           );
@@ -3498,7 +3513,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
               <Info size={20} className="text-accent" />
               <h2>{t('admin.overview.attentionTitle', 'What needs your attention right now?')}</h2>
             </div>
-            {pendingReservations.length === 0 && pendingProposedPlans.length === 0 && pendingAccountClients.length === 0 ? (
+            {pendingReservations.length === 0 && pendingProposedPlans.length === 0 && pendingSupportTickets.length === 0 && pendingAccountClients.length === 0 ? (
               <div className="empty-state-box">
                 <Plot className="figure-stage" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                 <p>{t('admin.overview.noAlerts', 'All caught up! No urgent pending actions requiring your attention.')}</p>
@@ -4598,6 +4613,26 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                 <h2>{t('admin.proposedPlans', 'Proposed Nutrition Plans Review')}</h2>
               </div>
               <div className="requests-inbox-list">
+                {pendingSupportTickets.map((ticket) => (
+                  <div key={ticket.id} className="request-inbox-card">
+                    <div className="request-head">
+                      <span className="request-type-tag support">{t('admin.requestsInbox.types.support', 'Support message')}</span>
+                      <strong className="request-client-name">{ticket.name || t('admin.unknownClient')}</strong>
+                    </div>
+                    <p className="request-body-text">
+                      {(ticket.email || '—')}{ticket.phone ? ` · ${ticket.phone}` : ''}
+                    </p>
+                    <p className="request-body-text">{ticket.message || ''}</p>
+                    <div className="result-slot-actions">
+                      {ticket.email && <a className="switch-button" href={`mailto:${ticket.email}?subject=${encodeURIComponent('Elevate with Malek support')}`}>{t('admin.support.replyEmail', 'Reply by email')}</a>}
+                      {ticket.phone && <a className="switch-button" href={`https://wa.me/${String(ticket.phone).replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer">{t('admin.contactClient', 'Contact client on WhatsApp')}</a>}
+                      <button type="button" className="primary-action compact" onClick={() => updateSupportTicketStatus(ticket, 'resolved')}>
+                        <Check size={18} /> {t('admin.support.markResolved', 'Mark resolved')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
                 {pendingProposedPlans.map((plan) => (
                   <div key={plan.id} className="request-inbox-card">
                     <div className="request-head">
@@ -4813,7 +4848,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
             </div>
             <p className="admin-hint">{t('admin.requestsInbox.subtitle', 'All actionable client requests requiring your approval.')}</p>
 
-            {pendingReservations.length === 0 && pendingProposedPlans.length === 0 ? (
+            {pendingReservations.length === 0 && pendingProposedPlans.length === 0 && pendingSupportTickets.length === 0 ? (
               <div className="empty-state-box">
                 <Plot className="figure-stage" intensity={0.55} play aria-label={t('admin.emptyFigureLabel', 'A bar chart with no data yet.')} />
                 <p>{t('admin.requestsInbox.noRequests', 'No pending requests in your inbox.')}</p>
