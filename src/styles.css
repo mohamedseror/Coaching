@@ -6199,13 +6199,87 @@ details.admin-disclosure > summary {
 
 /* Nutrition empty state: the supplied basket photo sits above three waiting
    meal slots, so the card says "no plan yet" and shows what will fill it. */
+.nutrition-photo-frame {
+  position: relative;
+  width: min(100%, 560px);
+  margin: 0 auto 1.5rem;
+  padding: 14px;
+  border-radius: 26px;
+  border: 1px solid color-mix(in srgb, var(--brass) 34%, transparent);
+  background: linear-gradient(145deg, #faf5ec 0%, #efe5d3 52%, #e3d5bd 100%);
+  box-shadow: 0 20px 46px rgba(35, 24, 12, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  isolation: isolate;
+  transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 450ms ease;
+}
+
+.nutrition-photo-frame::before {
+  content: '';
+  position: absolute;
+  inset: 8% 10% -10%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--brass) 20%, transparent), transparent 72%);
+  filter: blur(10px);
+}
+
+.nutrition-photo-frame:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 26px 58px rgba(35, 24, 12, 0.19), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+.nutrition-photo-window {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #d8c7a9;
+  box-shadow: 0 10px 22px rgba(35, 24, 12, 0.16);
+}
+
+.nutrition-photo-window::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), transparent 38%, rgba(24, 14, 5, 0.1));
+}
+
 .nutrition-empty-photo {
   display: block;
-  width: min(100%, 420px);
+  width: 100%;
+  aspect-ratio: 3 / 2;
   height: auto;
-  margin: 0 auto 1rem;
-  object-fit: contain;
-  border-radius: 12px;
+  object-fit: cover;
+  transition: transform 650ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.nutrition-photo-frame:hover .nutrition-empty-photo {
+  transform: scale(1.035);
+}
+
+:root[data-theme='dark'] .nutrition-photo-frame {
+  background: linear-gradient(145deg, #2d2721 0%, #211c17 55%, #171310 100%);
+  border-color: color-mix(in srgb, var(--brass) 40%, transparent);
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme='dark'] .nutrition-photo-frame:hover {
+  box-shadow: 0 28px 62px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme='dark'] .nutrition-photo-window {
+  background: #191510;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nutrition-photo-frame,
+  .nutrition-empty-photo {
+    transition: none;
+  }
+
+  .nutrition-photo-frame:hover,
+  .nutrition-photo-frame:hover .nutrition-empty-photo {
+    transform: none;
+  }
 }
 
 /* Nutrition empty state: the basket sits above three waiting meal slots, so the

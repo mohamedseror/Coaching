@@ -679,12 +679,16 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   <Apple size={20} />
                   <h2>{t('dashboard.nutrition.assignedPlanTitle', 'Coach-assigned meal plan')}</h2>
                 </div>
-                <img
-                  src={nutritionEmpty}
-                  alt={t('dashboard.nutrition.emptyFigureLabel', 'A premium grocery basket filled with fresh vegetables.')}
-                  className="nutrition-empty-photo"
-                  loading="lazy"
-                />
+                <div className="nutrition-photo-frame">
+                  <div className="nutrition-photo-window">
+                    <img
+                      src={nutritionEmpty}
+                      alt={t('dashboard.nutrition.emptyFigureLabel', 'A premium grocery basket filled with fresh vegetables.')}
+                      className="nutrition-empty-photo"
+                      loading="lazy"
+                    />
+                  </div>
+                </div>
                 {loadingPlan ? (
                   <p className="admin-hint">{t('dashboard.loading', 'Loading plan...')}</p>
                 ) : assignedMeals.length > 0 || assignedPlan ? (
