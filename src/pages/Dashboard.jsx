@@ -1,4 +1,4 @@
-// Client dashboard (route: /dashboard/*).
+﻿// Client dashboard (route: /dashboard/*).
 
 import { useEffect, useState } from 'react';
 import { Activity, Apple, ArrowLeft, BarChart3, Bot, Calendar, Coffee, Dumbbell, FileText, Fish, Flame, ImageIcon, Info, LayoutDashboard, Lock, Plus, RotateCcw, Salad, Send, Shield, Sparkles, Target, UserRound, Utensils, Video } from 'lucide-react';
@@ -13,7 +13,7 @@ import { addLocalDays, formatLocalDate, recentLocalDateRange } from '../utils/da
 import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYTICS_WINDOW_DAYS, chunkArray, buildDailyLogIds, getDailyLogMetricValue, createDailyAnalyticsChart, getCoachAuthoredChart, createProgressSummary } from '../lib/appHelpers.jsx';
 import { TransformationCard } from '../components/shared.jsx';
 import { Plot, Settle } from '@lucasmarkes/hairline/react';
-import { NutritionBasket } from '../components/NutritionBasket.jsx';
+import nutritionEmpty from '../assets/nutrition-empty.png';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
 
 export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
@@ -432,7 +432,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
         <span className={`subscription-pill ${hasActiveSubscription ? 'active' : ''}`}>
           {hasActiveSubscription
             ? profile?.packageId
-              ? `${t('dashboard.active')} · ${getPackageText(t, profile.packageId, {}, language).name}`
+              ? `${t('dashboard.active')} Â· ${getPackageText(t, profile.packageId, {}, language).name}`
               : t('dashboard.active')
             : t('dashboard.inactive')}
         </span>
@@ -489,7 +489,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
             aria-label={t('dashboard.figureSettleLabel', 'An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears.')}
           />
           <h2>{hadPriorSubscription ? t('dashboard.expiredTitle', 'Subscription ended') : t('dashboard.pendingTitle')}</h2>
-          <p>{hadPriorSubscription ? t('dashboard.expiredBody', 'Your coaching period has ended. Pick a package below to renew — your details are saved, just upload the new receipt.') : t('dashboard.pendingBody')}</p>
+          <p>{hadPriorSubscription ? t('dashboard.expiredBody', 'Your coaching period has ended. Pick a package below to renew â€” your details are saved, just upload the new receipt.') : t('dashboard.pendingBody')}</p>
           {myReservations.length > 0 && myReservations[0].status === 'pending' ? (
             <p className="admin-hint">{t('dashboard.paymentUnderReview', 'Your payment was received and is under review. Your dashboard unlocks as soon as the coach approves it.')}</p>
           ) : (
@@ -669,7 +669,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                 </div>
                 <div className="guide-box">
                   <p><strong>{t('dashboard.nutrition.planStepTitle', 'Coach plan')}</strong> {t('dashboard.nutrition.planStepBody', 'Your assigned nutrition plan reference lives here.')}</p>
-                  <p><strong>{t('dashboard.nutrition.todayStepTitle', 'Daily action')}</strong> {t('dashboard.nutrition.todayStepBody', 'Use Daily Loops to check off what you actually ate and drank — targets, consumed, and remaining live there.')}{' '}<button className="quiet-link" type="button" onClick={() => setActiveTab('tracking')}>{t('dashboard.overview.logToday', 'Log Today')}</button></p>
+                  <p><strong>{t('dashboard.nutrition.todayStepTitle', 'Daily action')}</strong> {t('dashboard.nutrition.todayStepBody', 'Use Daily Loops to check off what you actually ate and drank â€” targets, consumed, and remaining live there.')}{' '}<button className="quiet-link" type="button" onClick={() => setActiveTab('tracking')}>{t('dashboard.overview.logToday', 'Log Today')}</button></p>
                   <p><strong>{t('dashboard.nutrition.progressStepTitle', 'Progress')}</strong> {t('dashboard.nutrition.progressStepBody', 'Your logs become trends in Progress automatically.')}</p>
                 </div>
               </section>
@@ -691,8 +691,13 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                     )}
                   </div>
                 ) : (
-                  <div className="empty-state-box">
-                    <NutritionBasket label={t('dashboard.nutrition.emptyFigureLabel', 'A ceramic nutrition bowl with fresh vegetables.')} />
+                  <div className="empty-state-box nutrition-empty-state">
+                    <img
+                      src={nutritionEmpty}
+                      alt={t('dashboard.nutrition.emptyFigureLabel', 'A premium grocery basket filled with fresh vegetables.')}
+                      className="nutrition-empty-photo"
+                      loading="lazy"
+                    />
                     <p>{t('dashboard.nutrition.noPlanAssigned', 'No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!')}</p>
                     <ul className="meal-slot-row" aria-hidden="true">
                       <li className="meal-slot"><Coffee size={15} /><span>{t('dashboard.nutrition.emptySlotsBreakfast', 'Breakfast')}</span></li>
@@ -829,7 +834,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
             </div>
           )}
 
-          {/* DAILY TRACKING TAB — Daily Loops: the single daily nutrition/tracking experience */}
+          {/* DAILY TRACKING TAB â€” Daily Loops: the single daily nutrition/tracking experience */}
           {activeTab === 'tracking' && (
             <DailyTrackerComponent assignedMeals={assignedMeals} db={db} profile={profile} t={t} user={user} />
           )}
