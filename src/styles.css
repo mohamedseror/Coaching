@@ -6197,6 +6197,17 @@ details.admin-disclosure > summary {
   font-size: 0.92rem;
 }
 
+/* Nutrition empty state: the supplied basket photo sits above three waiting
+   meal slots, so the card says "no plan yet" and shows what will fill it. */
+.nutrition-empty-photo {
+  display: block;
+  width: min(100%, 420px);
+  height: auto;
+  margin-inline: auto;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
 /* Nutrition empty state: the basket sits above three waiting meal slots, so the
    card says "no plan yet" and shows what is going to fill it. */
 .meal-slot-row {
