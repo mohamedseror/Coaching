@@ -4390,7 +4390,7 @@ textarea:focus {
 }
 
 [dir='rtl'] .nav-actions {
-  justify-content: flex-start;
+  justify-content: flex-end;
 }
 [dir='rtl'] .nav-actions > * {
   order: calc(10 - var(--nav-order, 5));
