@@ -4383,11 +4383,17 @@ textarea:focus {
 }
 
 [dir='rtl'] .main-nav,
-[dir='rtl'] .nav-actions,
 [dir='rtl'] .hero-actions,
 [dir='rtl'] .price-line,
 [dir='rtl'] .panel-title {
   flex-direction: row-reverse;
+}
+
+[dir='rtl'] .nav-actions {
+  justify-content: flex-start;
+}
+[dir='rtl'] .nav-actions > * {
+  order: calc(10 - var(--nav-order, 5));
 }
 
 @media (max-width: 1120px) {

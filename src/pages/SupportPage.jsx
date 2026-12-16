@@ -1,5 +1,5 @@
 ﻿import React, { useState } from 'react';
-import { ArrowLeft, Mail, Phone, Send, MessageSquare, Clock3, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Mail, Send, MessageSquare, Clock3, ShieldCheck } from 'lucide-react';
 import { addDoc, collection, db, serverTimestamp } from '../firebase';
 import { contactInfo } from '../data/content.js';
 import { createNotification } from '../hooks/useNotifications.js';
@@ -168,18 +168,11 @@ export default function SupportPage({ onBack, t, language = 'ar' }) {
                   <small>{supportEmail}</small>
                 </span>
               </a>
-              <a className="support-contact-row" href={`tel:${supportPhone}`}>
-                <span className="support-contact-icon"><Phone size={18} /></span>
-                <span>
-                  <strong>{t('support.phoneLabel', 'Phone / WhatsApp')}</strong>
-                  <small>{supportPhone}</small>
-                </span>
-              </a>
-              <a className="support-contact-row" href={contactInfo.whatsappLink} target="_blank" rel="noopener noreferrer">
+              <a className="support-contact-row" href={contactInfo.supportWhatsappLink || contactInfo.whatsappLink} target="_blank" rel="noopener noreferrer">
                 <span className="support-contact-icon"><MessageSquare size={18} /></span>
                 <span>
-                  <strong>{t('support.whatsappLabel', 'WhatsApp')}</strong>
-                  <small>{t('support.whatsappHint', 'Fastest for quick follow-up')}</small>
+                  <strong>{t('support.whatsappLabel', 'WhatsApp (tech support)')}</strong>
+                  <small>{supportPhone}</small>
                 </span>
               </a>
             </div>
