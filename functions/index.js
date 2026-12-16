@@ -9,6 +9,7 @@ const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const fetch = require('node-fetch');
+const freeTier = require('./lib/freeTier');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -119,6 +120,81 @@ exports.createPaymobPayment = onCall({ cors: ALLOWED_ORIGINS, secrets: [PAYMOB_A
   );
 
   return { iframeUrl, merchantOrderId };
+});
+
+/**
+ * Free week — self-serve, once per account, never for admins or anyone who
+ * ever had a paid subscription. The whole eligibility decision is re-evaluated
+ * inside a Firestore transaction, so rapid double-clicks and concurrent calls
+ * cannot grant two weeks or overwrite an existing one.
+ *
+ * Deliberately does NOT touch the paid subscription, approval, package or
+ * purchase fields: the paid flow stays exactly as it was.
+ */
+const ADMIN_EMAILS = new Set([
+  'mohamedredaa1999@gmail.com',
+  'malekanss924@gmail.com'
+]);
+
+const START_FREE_WEEK_ERRORS = {
+  no_profile: ['not-found', 'Please refresh and try again.'],
+  admin: ['permission-denied', 'Admin accounts cannot start a free week.'],
+  already_used: ['failed-precondition', 'This account has already used its free week.'],
+  paid_history: ['failed-precondition', 'This account has had a paid subscription, so the free week is not available.'],
+  already_active: ['failed-precondition', 'Your subscription is already active.']
+};
+
+exports.startFreeWeek = onCall({ cors: ALLOWED_ORIGINS }, async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError('unauthenticated', 'You must be logged in to start your free week.');
+  }
+
+  const token = request.auth.token || {};
+  const signInProvider = token.firebase && token.firebase.sign_in_provider;
+  const verifiedEmail = token.email_verified === true;
+  const verifiedPhone = signInProvider === 'phone' || Boolean(token.phone_number);
+  if (!verifiedEmail && !verifiedPhone) {
+    throw new HttpsError('failed-precondition', 'Please verify your identity (email verification or phone sign-in) before starting your free week.');
+  }
+
+  const uid = request.auth.uid;
+  const userRef = db.collection('users').doc(uid);
+  const tokenEmail = typeof token.email === 'string' ? token.email.trim().toLowerCase() : '';
+
+  const fields = await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(userRef);
+    if (!snap.exists) {
+      throw new HttpsError('not-found', 'Please refresh and try again.');
+    }
+    const data = snap.data() || {};
+    const decision = freeTier.canStartFreeWeek({
+      ...data,
+      // Refuse allowlisted admin emails too, even if a doc was flipped to client.
+      role: data.role === 'admin' || ADMIN_EMAILS.has(tokenEmail) ? 'admin' : data.role
+    });
+    if (!decision.ok) {
+      const [code, message] = START_FREE_WEEK_ERRORS[decision.reason]
+        || ['failed-precondition', 'The free week is not available for this account.'];
+      throw new HttpsError(code, message);
+    }
+
+    const next = freeTier.buildFreeWeekFields(Date.now());
+    // Admin SDK writes bypass client rules; a contended transaction re-runs
+    // this decision, so a second call sees the fields and is refused.
+    transaction.update(userRef, {
+      ...next,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+    return next;
+  });
+
+  return {
+    ok: true,
+    plan: fields.plan,
+    freeStartedAt: fields.freeStartedAt.toISOString(),
+    freeEndsAt: fields.freeEndsAt.toISOString(),
+    freeDays: freeTier.FREE_WEEK_DAYS
+  };
 });
 
 const HMAC_FIELDS = [

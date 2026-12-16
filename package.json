@@ -8,6 +8,8 @@
     "build": "vite build",
     "preview": "npm run build && wrangler dev",
     "lint": "eslint .",
+    "test": "node scripts/test-nutrition-engine.js && node scripts/test-free-tier.js",
+    "test:rules": "npx --yes --package firebase-tools@13 firebase emulators:exec --only firestore --project free-tier-rules-test \"node scripts/test-firestore-rules.js\"",
     "firebase:deploy": "firebase deploy",
     "deploy": "npm run build && wrangler deploy"
   },
@@ -23,6 +25,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.47.0",
+    "@firebase/rules-unit-testing": "^4.0.1",
     "eslint": "^9.17.0",
     "eslint-plugin-react": "^7.37.2",
     "eslint-plugin-react-hooks": "^5.1.0",

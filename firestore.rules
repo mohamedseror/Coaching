@@ -43,6 +43,30 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.subscriptionStatus == 'active';
     }
 
+    // --- Free-week support ---
+    // Existing accounts without plan fields are treated as paid (no free week).
+    // subscriptionStatus and the payment flow stay untouched: a free account is
+    // identified only by plan == 'free' and an unexpired freeEndsAt.
+    function callerUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isFreePlanUser() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        callerUserData().get('plan', 'paid') == 'free';
+    }
+
+    function isActiveFreeUser() {
+      return isFreePlanUser() &&
+        callerUserData().get('freeEndsAt', null) != null &&
+        request.time < callerUserData().get('freeEndsAt', null);
+    }
+
+    function canReadPaidContent() {
+      return isAdmin() || hasApprovedSubscription();
+    }
+
     match /users/{userId} {
       allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
       // Admins may change anything (account approval, subscription, package, role).
@@ -68,7 +92,13 @@ service cloud.firestore {
         && request.resource.data.get('purchaseDiscount', null) == resource.data.get('purchaseDiscount', null)
         && request.resource.data.get('appliedOffer', null) == resource.data.get('appliedOffer', null)
         && request.resource.data.get('purchaseSnapshot', null) == resource.data.get('purchaseSnapshot', null)
-        && request.resource.data.get('purchaseHistory', null) == resource.data.get('purchaseHistory', null));
+        && request.resource.data.get('purchaseHistory', null) == resource.data.get('purchaseHistory', null)
+        // Free-week fields are written only by the startFreeWeek callable
+        // (Admin SDK) or by an admin. A client can never start, extend or
+        // revoke their own week by editing their profile document.
+        && request.resource.data.get('plan', 'paid') == resource.data.get('plan', 'paid')
+        && request.resource.data.get('freeStartedAt', null) == resource.data.get('freeStartedAt', null)
+        && request.resource.data.get('freeEndsAt', null) == resource.data.get('freeEndsAt', null));
       // Create path is privilege-locked: no one can plant admin role,
       // active subscription, or approval on a brand-new account. The single
       // exception is a verified allowlisted admin email creating its own doc
@@ -81,7 +111,10 @@ service cloud.firestore {
             && request.resource.data.get('accountApproved', true) == true)
           || (request.resource.data.get('role', 'client') == 'client'
             && request.resource.data.get('subscriptionStatus', 'pending') == 'pending'
-            && request.resource.data.get('accountApproved', false) == false)
+            && request.resource.data.get('accountApproved', false) == false
+            && request.resource.data.get('plan', 'paid') == 'paid'
+            && request.resource.data.get('freeStartedAt', null) == null
+            && request.resource.data.get('freeEndsAt', null) == null)
         );
       allow delete: if isAdmin();
     }

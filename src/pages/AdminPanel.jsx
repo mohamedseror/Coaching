@@ -15,6 +15,7 @@ import { SaveButton } from '../components/SaveButton.jsx';
 import { addLocalDays, formatLocalDate } from '../utils/dateUtils.js';
 import { formatEgp, clampPercentage, getPackageText, getPackagePrice, getPackageDurationMonths, getPackageDurationText, calcPackageDiscount, createPackageSnapshot, uploadPackageOfferImage, FOOD_CATEGORIES, toFiniteOrZero, normalizeFoodDoc, createEmptyPlanMeal, createEmptyPlanItem, normalizePlanItem, normalizePlanMeals, parseMealLines, calcPlanDayTotals, coachMetricPresets, createMetricFromPreset, normalizeChartMetric, normalizeProgressChart } from '../lib/appHelpers.jsx';
 import { getSubscriptionInfo, subscriptionMillis } from '../lib/subscription.js';
+import { getFreeDaysLeft, isFreePlan, isFreeWeekActive, isFreeWeekExpired } from '../lib/access.js';
 import { Modal, EmMark } from '../components/shared.jsx';
 import { AssignedPlanMeals, ClientFilesSection, ProgressChart } from '../components/sharedClient.jsx';
 import { Plot } from '@lucasmarkes/hairline/react';
@@ -1026,7 +1027,13 @@ export function ClientSubscriptionDetailSection({ clientObj, db, language, overr
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updateStatus, setUpdateStatus] = useState('');
+  // Free-week admin controls. These never touch payment/subscription fields.
+  const [selectedNewPlan, setSelectedNewPlan] = useState(isFreePlan(clientObj) ? 'free' : 'paid');
+  const [planUpdating, setPlanUpdating] = useState(false);
+  const [planStatus, setPlanStatus] = useState('');
 
+  const isFree = isFreePlan(clientObj);
+  const freeDaysLeft = getFreeDaysLeft(clientObj);
   const purchaseSnapshot = clientObj.purchaseSnapshot || null;
   const purchasedPkgId = purchaseSnapshot?.packageId || clientObj.purchasedPackageId || currentPackageId;
   const purchasedBasePkg = packages.find((pkg) => pkg.id === purchasedPkgId) || packages[1];
@@ -1085,6 +1092,91 @@ export function ClientSubscriptionDetailSection({ clientObj, db, language, overr
       setUpdateStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
     } finally {
       setUpdating(false);
+    }
+  }
+
+  async function handleSetPlan() {
+    if (!db || !clientObj.id || planUpdating) return;
+    if (selectedNewPlan === (isFree ? 'free' : 'paid')) return;
+    setPlanUpdating(true);
+    setPlanStatus('');
+    try {
+      const now = Date.now();
+      const updates = {
+        plan: selectedNewPlan,
+        planChangedAt: serverTimestamp(),
+        planChangedBy: user?.uid || 'admin',
+        updatedAt: serverTimestamp()
+      };
+      if (selectedNewPlan === 'free') {
+        updates.freeStartedAt = new Date(now);
+        updates.freeEndsAt = new Date(now + 7 * 24 * 60 * 60 * 1000);
+      } else {
+        // Keep the old timestamps as history (the one-week limit still holds),
+        // but stop any active free access immediately.
+        updates.freeEndsAt = serverTimestamp();
+      }
+      await updateDoc(doc(db, 'users', clientObj.id), updates);
+      setClients((prev) => prev.map((c) => (c.id === clientObj.id
+        ? { ...c, ...updates, freeEndsAt: updates.freeEndsAt instanceof Date ? updates.freeEndsAt : new Date() }
+        : c)));
+      setPlanStatus(t('admin.clientMgmt.planChangeSuccess', 'Plan updated. Payment and subscription records were not changed.'));
+    } catch (err) {
+      console.error('Failed to change plan:', err);
+      setPlanStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setPlanUpdating(false);
+    }
+  }
+
+  async function handleExtendFreeWeek(days) {
+    if (!db || !clientObj.id || planUpdating) return;
+    setPlanUpdating(true);
+    setPlanStatus('');
+    try {
+      const now = Date.now();
+      const currentEnd = subscriptionMillis(clientObj.freeEndsAt);
+      const base = currentEnd != null && currentEnd > now ? currentEnd : now;
+      const updates = {
+        plan: 'free',
+        freeEndsAt: new Date(base + days * 24 * 60 * 60 * 1000),
+        freeExtendedAt: serverTimestamp(),
+        freeExtendedBy: user?.uid || 'admin',
+        updatedAt: serverTimestamp()
+      };
+      if (!isFree) updates.freeStartedAt = new Date(now);
+      await updateDoc(doc(db, 'users', clientObj.id), updates);
+      setClients((prev) => prev.map((c) => (c.id === clientObj.id ? { ...c, ...updates } : c)));
+      setSelectedNewPlan('free');
+      setPlanStatus(t('admin.clientMgmt.freeExtended', 'Free week extended.'));
+    } catch (err) {
+      console.error('Failed to extend free week:', err);
+      setPlanStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setPlanUpdating(false);
+    }
+  }
+
+  async function handleRevokeFreeWeek() {
+    if (!db || !clientObj.id || planUpdating) return;
+    if (!window.confirm(t('admin.clientMgmt.confirmRevokeFree', "End this client's free week now?"))) return;
+    setPlanUpdating(true);
+    setPlanStatus('');
+    try {
+      const updates = {
+        freeEndsAt: serverTimestamp(),
+        freeRevokedAt: serverTimestamp(),
+        freeRevokedBy: user?.uid || 'admin',
+        updatedAt: serverTimestamp()
+      };
+      await updateDoc(doc(db, 'users', clientObj.id), updates);
+      setClients((prev) => prev.map((c) => (c.id === clientObj.id ? { ...c, ...updates, freeEndsAt: new Date() } : c)));
+      setPlanStatus(t('admin.clientMgmt.freeRevoked', 'Free week ended for this client.'));
+    } catch (err) {
+      console.error('Failed to revoke free week:', err);
+      setPlanStatus(`${t('admin.saveFailed')} ${err?.message || ''}`.trim());
+    } finally {
+      setPlanUpdating(false);
     }
   }
 
@@ -1205,6 +1297,75 @@ export function ClientSubscriptionDetailSection({ clientObj, db, language, overr
             <Shield size={18} /> {t('admin.clientMgmt.changeActivePackageBtn', 'Change Active Package')}
           </button>
           {updateStatus && <p className="form-status" style={{ marginTop: '0.75rem' }}>{updateStatus}</p>}
+        </form>
+      </section>
+
+      {/* 3. Plan & Free Week — separate from payments on purpose */}
+      <section className="tool-panel wide">
+        <div className="panel-title">
+          <Sparkles size={20} />
+          <h2>{t('admin.clientMgmt.planTitle', '3. Plan & Free Week')}</h2>
+        </div>
+        <p className="admin-hint">
+          {t(
+            'admin.clientMgmt.planHint',
+            'Free week access is separate from payments. Changing the plan here never edits purchase history or the paid subscription.'
+          )}
+        </p>
+        <div className="overview-summary-grid">
+          <div className="summary-card">
+            <span className="summary-label">{t('admin.clientMgmt.currentPlan', 'Current Plan')}</span>
+            <strong>{isFree ? t('admin.clientMgmt.planFree', 'Free week') : t('admin.clientMgmt.planPaid', 'Paid / standard')}</strong>
+            <span className="summary-sub">{clientObj.plan || t('admin.clientMgmt.planLegacy', 'Legacy account')}</span>
+          </div>
+          <div className="summary-card">
+            <span className="summary-label">{t('admin.clientMgmt.freeTimeLeft', 'Free week time')}</span>
+            <strong>
+              {!isFree
+                ? t('admin.clientMgmt.notApplicable', 'N/A')
+                : isFreeWeekExpired(clientObj)
+                ? t('admin.clientMgmt.freeEnded', 'Ended')
+                : `${freeDaysLeft} ${t('admin.daysLeft', 'days left')}`}
+            </strong>
+            <span className="summary-sub">
+              {clientObj.freeStartedAt?.seconds
+                ? `${t('admin.clientMgmt.freeStarted', 'Started')}: ${new Date(clientObj.freeStartedAt.seconds * 1000).toLocaleDateString()}`
+                : ''}
+            </span>
+          </div>
+        </div>
+
+        <form
+          className="admin-form"
+          style={{ marginTop: '1.5rem' }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSetPlan();
+          }}
+        >
+          <label>
+            {t('admin.clientMgmt.changePlanLabel', 'Change plan')}
+            <select value={selectedNewPlan} onChange={(event) => setSelectedNewPlan(event.target.value)}>
+              <option value="paid">{t('admin.clientMgmt.planPaid', 'Paid / standard')}</option>
+              <option value="free">{t('admin.clientMgmt.planFree', 'Free week')}</option>
+            </select>
+          </label>
+          <button
+            className="primary-action compact"
+            type="submit"
+            disabled={planUpdating || selectedNewPlan === (isFree ? 'free' : 'paid')}
+          >
+            <Shield size={18} /> {t('admin.clientMgmt.changePlanBtn', 'Apply plan')}
+          </button>
+          <button className="switch-button" type="button" disabled={planUpdating} onClick={() => handleExtendFreeWeek(7)}>
+            {t('admin.clientMgmt.extendFree7', 'Extend free week +7 days')}
+          </button>
+          {isFree && (
+            <button className="switch-button" type="button" disabled={planUpdating} onClick={handleRevokeFreeWeek}>
+              {t('admin.clientMgmt.revokeFree', 'Revoke free week now')}
+            </button>
+          )}
+          {planStatus && <p className="form-status" style={{ marginTop: '0.75rem' }}>{planStatus}</p>}
         </form>
       </section>
 
@@ -1381,7 +1542,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
     });
     setCaptionsSeeded(true);
   }, [liveResults, captionsSeeded]);
-  const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', file: null, assignToAll: true, assignedClientIds: [] });
+  const [videoForm, setVideoForm] = useState({ title: '', category: '', duration: '', file: null, assignToAll: true, assignedClientIds: [], freePreview: false });
   const [videoClientSearch, setVideoClientSearch] = useState('');
   const [editingPackageId, setEditingPackageId] = useState(null);
   const [packageForm, setPackageForm] = useState({
@@ -2136,15 +2297,16 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
           duration: videoForm.duration,
           assignToAll: videoForm.assignToAll,
           assignedClientIds: videoForm.assignToAll ? [] : (videoForm.assignedClientIds || []),
+          freePreview: videoForm.freePreview === true,
           storagePath,
           createdAt: serverTimestamp()
         });
         setAdminVideos((current) => [
-          { id: docRef.id, title: videoForm.title, category: videoForm.category, duration: videoForm.duration, assignToAll: videoForm.assignToAll, assignedClientIds: videoForm.assignedClientIds || [], storagePath },
+          { id: docRef.id, title: videoForm.title, category: videoForm.category, duration: videoForm.duration, assignToAll: videoForm.assignToAll, assignedClientIds: videoForm.assignedClientIds || [], freePreview: videoForm.freePreview === true, storagePath },
           ...current
         ]);
       }
-      setVideoForm({ title: '', category: '', duration: '', file: null, assignToAll: true, assignedClientIds: [] });
+      setVideoForm({ title: '', category: '', duration: '', file: null, assignToAll: true, assignedClientIds: [], freePreview: false });
       setVideoClientSearch('');
       setStatus(t('admin.saved'));
     } catch (error) {
@@ -2782,6 +2944,11 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
 
   async function activateClient(client) {
     if (!db) return;
+    // Free-week accounts must never be flipped to an active paid subscription.
+    if (isFreePlan(client)) {
+      setStatus(t('admin.clientMgmt.freeNoActivate', 'Free-week accounts do not need paid activation. Change the plan to Paid first.'));
+      return;
+    }
     const period = getSubscriptionInfo(client);
     const needsFreshPeriod = period.endMs == null || period.endMs <= Date.now();
     const sourcePackage = packages.find((pkg) => pkg.id === (client.packageId || client.purchasedPackageId)) || packages[0];
@@ -2825,6 +2992,7 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
   const [clientSearchTerm, setClientSearchTerm] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState('all');
   const [clientPackageFilter, setClientPackageFilter] = useState('all');
+  const [clientPlanFilter, setClientPlanFilter] = useState('all');
   const [reservationSearchTerm, setReservationSearchTerm] = useState('');
 
   const pendingReservations = reservations.filter((r) => r.status === 'pending');
@@ -2869,7 +3037,12 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
     const matchesSearch = !clientSearchTerm || nameEmail.includes(clientSearchTerm.toLowerCase().trim());
     const matchesStatus = clientStatusFilter === 'all' || (client.subscriptionStatus || 'pending') === clientStatusFilter;
     const matchesPackage = clientPackageFilter === 'all' || client.packageId === clientPackageFilter;
-    return matchesSearch && matchesStatus && matchesPackage;
+    const matchesPlan = clientPlanFilter === 'all'
+      || (clientPlanFilter === 'free' && isFreePlan(client))
+      || (clientPlanFilter === 'paid' && !isFreePlan(client))
+      || (clientPlanFilter === 'free_active' && isFreeWeekActive(client))
+      || (clientPlanFilter === 'free_expired' && isFreeWeekExpired(client));
+    return matchesSearch && matchesStatus && matchesPackage && matchesPlan;
   });
 
   const statusRank = (client) => {
@@ -4250,6 +4423,17 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                 <option value="paused">{t('admin.status.paused', 'Paused')}</option>
               </select>
               <select
+                value={clientPlanFilter}
+                onChange={(e) => setClientPlanFilter(e.target.value)}
+                className="filter-select"
+              >
+                <option value="all">{t('admin.clientMgmt.allPlans', 'All plans')}</option>
+                <option value="free">{t('admin.clientMgmt.planFree', 'Free week')}</option>
+                <option value="free_active">{t('admin.clientMgmt.freeActive', 'Free · active')}</option>
+                <option value="free_expired">{t('admin.clientMgmt.freeEnded', 'Ended')}</option>
+                <option value="paid">{t('admin.clientMgmt.planPaid', 'Paid / standard')}</option>
+              </select>
+              <select
                 value={clientPackageFilter}
                 onChange={(e) => setClientPackageFilter(e.target.value)}
                 className="filter-select"
@@ -4279,9 +4463,13 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                         <strong>{client.displayName || t('admin.unknownClient')}</strong>
                         <p className="client-email-sub">{client.email || 'No email registered'}</p>
                         <span>
-                          {t(`admin.status.${client.subscriptionStatus || 'pending'}`, client.subscriptionStatus || 'pending')}
-                          {client.packageId ? ` · ${getPackageText(t, client.packageId, overrides, language).name}` : ''}
-                          {client.subscriptionStatus === 'active' ? ` · ${formatRemainingTime(period, t)}` : ''}
+                          {isFreePlan(client)
+                            ? (isFreeWeekActive(client)
+                              ? `${t('admin.clientMgmt.planFree', 'Free week')} · ${getFreeDaysLeft(client)} ${t('admin.daysLeft', 'days left')}`
+                              : t('admin.clientMgmt.freeEnded', 'Free week ended'))
+                            : t(`admin.status.${client.subscriptionStatus || 'pending'}`, client.subscriptionStatus || 'pending')}
+                          {!isFreePlan(client) && client.packageId ? ` · ${getPackageText(t, client.packageId, overrides, language).name}` : ''}
+                          {!isFreePlan(client) && client.subscriptionStatus === 'active' ? ` · ${formatRemainingTime(period, t)}` : ''}
                         </span>
                       </div>
                       <div className="reservation-actions">
@@ -4308,7 +4496,21 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                             <MessageCircle size={16} />
                           </a>
                         ) : null}
-                        {client.accountApproved === false ? (
+                        {isFreePlan(client) ? (
+                          <button
+                            className="icon-button"
+                            type="button"
+                            onClick={() => {
+                              setSelectedClientId(client.id);
+                              loadClientPlan(client.id);
+                              loadClientChart(client.id);
+                              loadClientPhotos(client.id);
+                            }}
+                            title={t('admin.clientMgmt.manageFreeWeek', 'Manage free week (no paid activation needed)')}
+                          >
+                            <Sparkles size={16} />
+                          </button>
+                        ) : client.accountApproved === false ? (
                           <button type="button" onClick={() => approveAccount(client)} title={t('admin.approveAccount', 'Approve account')}>
                             <UserCheck size={16} />
                           </button>
@@ -4924,6 +5126,14 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                 {t('admin.duration')}
                 <input placeholder={t('admin.durationPlaceholder')} value={videoForm.duration} onChange={(event) => setVideoForm({ ...videoForm, duration: event.target.value })} required />
               </label>
+              <label className="video-free-preview-toggle">
+                <input
+                  type="checkbox"
+                  checked={videoForm.freePreview === true}
+                  onChange={(event) => setVideoForm({ ...videoForm, freePreview: event.target.checked })}
+                />
+                {t('admin.videoFreePreview', 'Free preview (visible during the free week)')}
+              </label>
               <div className="video-assign">
                 <div className="video-assign-head">
                   <span className="video-assign-label">{t('admin.videoAssignTo', 'Assign to')}</span>
@@ -5039,6 +5249,11 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                       <div className="admin-video-info">
                         <strong>{video.title}</strong>
                         <span>{video.category} · {video.duration}</span>
+                        {video.freePreview && (
+                          <span className="video-assign-badge all">
+                            <Sparkles size={12} /> {t('admin.videoFreePreviewBadge', 'Free preview')}
+                          </span>
+                        )}
                         <span className={`video-assign-badge${video.assignToAll ? ' all' : ''}`}>
                           {video.assignToAll
                             ? <><Globe2 size={12} /> {t('admin.videoAllClients', 'All clients')}</>

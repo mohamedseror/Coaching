@@ -3,6 +3,9 @@
 node_modules/
 dist/
 
+# Firebase emulator logs
+*-debug.log
+
 # wrangler files
 .wrangler
 .dev.vars*
