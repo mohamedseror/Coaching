@@ -18,7 +18,7 @@ function replaceTag(html, regex, replacement) {
   return regex.test(html) ? html.replace(regex, replacement) : html.replace('</head>', `  ${replacement}\n  </head>`);
 }
 
-function renderHtml(html, { origin, pathname, route, status, method, headers }) {
+function renderHtml(html, { origin, pathname, route, status, method }) {
   const key = getSeoRouteKey({
     view: route.view,
     legalTab: route.tab,
@@ -92,12 +92,13 @@ function renderHtml(html, { origin, pathname, route, status, method, headers }) 
     output = output.replace('</head>', `  ${robotsTag}\n  </head>`);
   }
 
-  const responseHeaders = new Headers(headers);
+  // The body is rewritten per route, so none of the asset entity headers
+  // (Content-Length, ETag, Last-Modified, Content-Encoding, ...) describe it.
+  // Copying them let Cloudflare cache an empty HEAD variant under the static
+  // asset ETag and serve it to browsers at "/". Build fresh headers instead.
+  const responseHeaders = new Headers();
   responseHeaders.set('Content-Type', 'text/html; charset=UTF-8');
-  responseHeaders.set(
-    'Cache-Control',
-    status === 404 ? 'no-store' : 'public, max-age=0, must-revalidate'
-  );
+  responseHeaders.set('Cache-Control', 'no-store');
 
   return new Response(method === 'HEAD' ? null : output, { status, headers: responseHeaders });
 }
@@ -121,6 +122,11 @@ async function withDynamicOrigin(request, env, origin) {
 
   const body = (await response.text()).replaceAll(LEGACY_ORIGIN, origin);
   const headers = new Headers(response.headers);
+  // The text was rewritten, so the asset's length/validator no longer apply.
+  headers.delete('content-length');
+  headers.delete('etag');
+  headers.delete('last-modified');
+  headers.delete('content-encoding');
   headers.set('Cache-Control', 'public, max-age=3600');
   return new Response(body, {
     status: response.status,
@@ -174,7 +180,6 @@ export default {
       route,
       status: route.notFound ? 404 : 200,
       method: request.method,
-      headers: assetResponse.headers,
     });
   },
 };
