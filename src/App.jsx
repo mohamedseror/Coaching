@@ -115,6 +115,11 @@ function App() {
     }
     setRouteNotFound(false);
     setView(target);
+    if (target === 'support') {
+      window.history.pushState(null, '', buildRoutePath('support'));
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
     if (target === 'home') window.setTimeout(() => document.getElementById('home')?.scrollIntoView({ behavior: 'smooth' }), 0);
     else window.scrollTo(0, 0);
   };
@@ -446,6 +451,10 @@ function Nav({ activeSection, isAdmin, language, onAuth, onGo, onLanguage, onLog
                 {t('nav.admin')}
               </button>
             )}
+            <button className="text-button mobile-nav-item" type="button" onClick={() => { closeMenu(); onGo('support'); }}>
+              <MessageCircle size={18} />
+              {t('footer.support', 'Support')}
+            </button>
             <button className="text-button mobile-nav-item" type="button" onClick={() => onLanguage(language === 'ar' ? 'en' : 'ar')}>
               <Globe2 size={18} />
               {language === 'ar' ? 'EN' : 'AR'}
