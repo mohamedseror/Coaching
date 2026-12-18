@@ -1,4 +1,3 @@
-/* global console */
 import assert from 'node:assert';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -37,6 +36,7 @@ const freeEnded = {
   freeEndsAt: NOW - DAY
 };
 const admin = { ...fresh, role: 'admin' };
+const paidPaused = { ...paidExpired, subscriptionStatus: 'paused' };
 const withHistory = { ...fresh, purchaseHistory: [{ packageId: 'foundation' }] };
 const withSnapshot = { ...fresh, purchaseSnapshot: { packageId: 'momentum' } };
 const withConfirmedPackage = { ...fresh, packageId: 'foundation', confirmedAt: NOW - DAY };
@@ -112,14 +112,46 @@ assert.strictEqual(client.canUseFeature(legacyPaid, 'nutrition_plan', NOW).ok, t
 
 // --- Banner visibility (state comes from the profile, never the UI) ---
 assert.deepStrictEqual(client.shouldShowFreeBanner(null, { isLoggedIn: false }), { show: true, state: 'logged_out' });
-assert.strictEqual(client.shouldShowFreeBanner(null, { isLoggedIn: true, nowMs: NOW }).show, false);
+assert.deepStrictEqual(client.shouldShowFreeBanner(null, { isLoggedIn: false, isAdmin: true }), { show: false, state: 'admin' });
+assert.deepStrictEqual(client.shouldShowFreeBanner(null, { isLoggedIn: true, nowMs: NOW }), { show: false, state: 'no_profile' });
 assert.strictEqual(client.shouldShowFreeBanner(admin, { isLoggedIn: true, nowMs: NOW }).show, false);
+assert.strictEqual(client.shouldShowFreeBanner({ ...admin, role: 'client' }, { isLoggedIn: true, isAdmin: true, nowMs: NOW }).show, false);
 assert.strictEqual(client.shouldShowFreeBanner(legacyPaid, { isLoggedIn: true, nowMs: NOW }).show, false);
 assert.strictEqual(client.shouldShowFreeBanner(paidExpired, { isLoggedIn: true, nowMs: NOW }).show, false);
+assert.strictEqual(client.shouldShowFreeBanner(paidPaused, { isLoggedIn: true, nowMs: NOW }).show, false);
+assert.strictEqual(client.shouldShowFreeBanner(withHistory, { isLoggedIn: true, nowMs: NOW }).show, false);
 assert.strictEqual(client.shouldShowFreeBanner(withSnapshot, { isLoggedIn: true, nowMs: NOW }).show, false);
+assert.strictEqual(client.shouldShowFreeBanner({ ...fresh, plan: 'free' }, { isLoggedIn: true, nowMs: NOW }).show, false);
 assert.strictEqual(client.shouldShowFreeBanner(fresh, { isLoggedIn: true, nowMs: NOW }).state, 'eligible');
 assert.strictEqual(client.shouldShowFreeBanner(freeActive, { isLoggedIn: true, nowMs: NOW }).state, 'free_active');
 assert.strictEqual(client.shouldShowFreeBanner(freeEnded, { isLoggedIn: true, nowMs: NOW }).state, 'free_expired');
+
+// --- Post-sign-in banner routing: a logged-out subscriber never starts free ---
+assert.deepStrictEqual(client.resolveFreeBannerAction(fresh, { nowMs: NOW }), { action: 'start', reason: 'eligible' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(freeActive, { nowMs: NOW }), { action: 'dashboard', reason: 'free_active' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(freeEnded, { nowMs: NOW }), { action: 'packages', reason: 'free_expired' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(admin, { isAdmin: true, nowMs: NOW }), { action: 'dashboard', reason: 'admin' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(legacyPaid, { nowMs: NOW }), { action: 'dashboard', reason: 'paid_active' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(paidExpired, { nowMs: NOW }), { action: 'packages', reason: 'paid_expired' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(paidPaused, { nowMs: NOW }), { action: 'packages', reason: 'paid_expired' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(withSnapshot, { nowMs: NOW }), { action: 'dashboard', reason: 'paid_history' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(withHistory, { nowMs: NOW }), { action: 'dashboard', reason: 'paid_history' });
+assert.deepStrictEqual(client.resolveFreeBannerAction(null, { nowMs: NOW }), { action: 'notice', reason: 'no_profile' });
+for (const [name, profile] of Object.entries({ admin, legacyPaid, paidExpired, paidPaused, withHistory, withSnapshot })) {
+  assert.notStrictEqual(
+    client.resolveFreeBannerAction(profile, { isAdmin: profile.role === 'admin', nowMs: NOW }).action,
+    'start',
+    `Banner sign-in must not start a free week for ${name}`
+  );
+}
+
+// --- Callable refusals become copy keys, never raw Firebase text ---
+assert.strictEqual(client.getFreeStartNoticeKey({ code: 'functions/permission-denied' }), 'notAllowed');
+assert.strictEqual(client.getFreeStartNoticeKey({ code: 'functions/not-found' }), 'refresh');
+assert.strictEqual(client.getFreeStartNoticeKey({ code: 'functions/unauthenticated' }), 'loginAgain');
+assert.strictEqual(client.getFreeStartNoticeKey({ code: 'functions/failed-precondition', message: 'Please verify your identity first.' }), 'verifyIdentity');
+assert.strictEqual(client.getFreeStartNoticeKey({ code: 'functions/failed-precondition', message: 'Already used free week.' }), 'unavailable');
+assert.strictEqual(client.getFreeStartNoticeKey(null), 'generic');
 
 // --- Daily AI cap is enforced in the callable, not just the UI ---
 assert.strictEqual(server.resolveAiDailyLimit(freeActive, 10, NOW), 1);
@@ -209,6 +241,17 @@ assert.match(adminSource, /if \(isFreeWeekActive\(client\)\) \{/, 'Admin activat
 assert.match(adminSource, /Buying during an active free week must grant full access at once\./, 'Admin confirmation must set plan to paid');
 assert.match(adminSource, /subscriptionStatus: 'active',[\s\S]*?plan: 'paid',/, 'Admin confirmation updates must include plan paid');
 assert.match(adminSource, /plan: 'paid',\s*updatedAt: serverTimestamp\(\)/, 'Admin activation must set plan to paid');
+
+const appSource = readFileSync(resolve(root, 'src', 'App.jsx'), 'utf8');
+assert.match(appSource, /resolveFreeBannerAction\(latestProfile/, 'Banner actions must re-decide from the live profile');
+assert.match(appSource, /if \(decision\.action !== 'start'\)/, 'Non-eligible accounts must never call the callable');
+assert.match(appSource, /handleAuthSuccess\(\{ profile, user \}\)/, 'Post-auth routing must wait for the loaded profile at App level');
+assert.match(appSource, /authOpen && \(!user \|\| profileLoading \|\| !profile\)/, 'Auth modal must stay mounted until the profile is ready');
+assert.match(appSource, /setFreeBannerNoticeKey\(getFreeStartNoticeKey\(error\)\)/, 'Callable refusals must map to friendly copy keys');
+assert.match(appSource, /notice=\{freeBannerNoticeKey \? t\(`freeBanner\.notice\.\$\{freeBannerNoticeKey\}`\) : ''\}/, 'Notices must be translated at render time');
+assert.match(appSource, /followFreeBannerDecision[\s\S]*?setRouteNotFound\(false\);[\s\S]*?setView\('dashboard'\)/, 'Banner dashboard routing must clear a not-found route');
+assert.match(appSource, /handleAuthSuccess[\s\S]*?setRouteNotFound\(false\);[\s\S]*?setView\('dashboard'\)/, 'Post-auth dashboard routing must clear a not-found route');
+assert.strictEqual(/setFreeBannerNotice(?:Key)?\((?:error|t\()/.test(appSource), false, 'Raw error text must never reach the banner');
 
 // --- Emulator-only safety guards ---
 assert.match(functionsSource, /process\.env\.FUNCTIONS_EMULATOR === 'true' && process\.env\.MOCK_GEMINI === '1'/, 'MOCK_GEMINI must require the Functions emulator');

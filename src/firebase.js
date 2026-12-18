@@ -87,7 +87,6 @@ if (app && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true' && isLocalHost
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
-    // eslint-disable-next-line no-console
     console.info('[firebase] Using local emulators (auth:9099 firestore:8080 functions:5001)');
   } catch (e) {
     console.warn('[firebase] Failed to connect emulators:', e);

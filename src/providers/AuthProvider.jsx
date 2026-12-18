@@ -121,16 +121,21 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(hasFirebaseConfig);
+  // Separate from `loading`: the first auth state is resolved once, but every
+  // later sign-in still needs a profile before callers may act on the account.
+  const [profileLoading, setProfileLoading] = useState(hasFirebaseConfig);
   const [authError, setAuthError] = useState('');
 
   useEffect(() => {
     if (!auth) {
       setLoading(false);
+      setProfileLoading(false);
       return undefined;
     }
 
     return onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
+      setProfileLoading(true);
       setAuthError('');
       if (firebaseUser) {
         try {
@@ -143,6 +148,7 @@ export function AuthProvider({ children }) {
         setProfile(null);
       }
       setLoading(false);
+      setProfileLoading(false);
     });
   }, []);
 
@@ -163,6 +169,7 @@ export function AuthProvider({ children }) {
       user,
       profile,
       loading,
+      profileLoading,
       authError,
       configured: hasFirebaseConfig,
       isAdmin: profile?.role === 'admin',
@@ -225,7 +232,7 @@ export function AuthProvider({ children }) {
         await signOut(auth);
       }
     }),
-    [authError, loading, profile, user]
+    [authError, loading, profile, profileLoading, user]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

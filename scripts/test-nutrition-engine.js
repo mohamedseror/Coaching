@@ -1,4 +1,3 @@
-/* global console */
 import assert from 'node:assert';
 import {
   calcTargets,

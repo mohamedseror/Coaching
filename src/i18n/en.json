@@ -20,6 +20,43 @@
     "book": "Book a call",
     "menu": "Menu"
   },
+  "freeBanner": {
+    "close": "Hide",
+    "starting": "Activating…",
+    "loggedOut": {
+      "title": "Try coaching free for 7 days",
+      "short": "No payment or commitment",
+      "body": "Create an account and the free week opens once your details are confirmed. No payment needed.",
+      "cta": "Start free trial"
+    },
+    "eligible": {
+      "title": "Your free week is ready",
+      "short": "Start with no payment",
+      "body": "This is a new account and the trial has not been used yet. Activate it and start from your dashboard.",
+      "cta": "Activate free week"
+    },
+    "freeActive": {
+      "title": "Your free week is active",
+      "oneDay": "1 day left",
+      "days": "{{count}} days left",
+      "body": "Track your day now, and subscribe whenever you want the full coach-built plan.",
+      "cta": "Open dashboard"
+    },
+    "freeExpired": {
+      "title": "Your free week ended",
+      "short": "Continue with a plan",
+      "body": "The trial is complete. Choose a package to keep going with your coach.",
+      "cta": "View packages"
+    },
+    "notice": {
+      "verifyIdentity": "Confirm your email or sign in by phone, then press the button again to activate.",
+      "notAllowed": "The free week is not available for this account. Your dashboard is ready as it is.",
+      "refresh": "Refresh the page and try again.",
+      "unavailable": "The free week is not available for this account right now.",
+      "loginAgain": "Sign in again to activate the free week.",
+      "generic": "Something small went wrong. Try again, and contact support if it keeps happening."
+    }
+  },
   "hero": {
     "eyebrow": "Online body transformation coaching",
     "title": "A stronger body needs a system you can actually live with.",

@@ -1,9 +1,9 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Check, CircleDollarSign, Globe2, LayoutDashboard, Lock, LogIn, LogOut, Menu, MessageCircle, Mail, Moon, Shield, Sun, UserRound, X, Smartphone, Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Check, CircleDollarSign, Globe2, LayoutDashboard, Lock, LogIn, LogOut, Menu, MessageCircle, Mail, Moon, Shield, Sun, UserRound, X, Smartphone, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from './providers/AuthProvider.jsx';
 import { useLanguage } from './providers/LanguageProvider.jsx';
 
-import { addDoc, collection, db, getDocs, hasFirebaseConfig, query, serverTimestamp, where } from './firebase';
+import { addDoc, collection, db, getDocs, hasFirebaseConfig, query, serverTimestamp, startFreeWeek, where } from './firebase';
 import { uploadToCloudinary } from './cloudinary.js';
 
 import { contactInfo, packages, paymentDetails, paymentMethods } from './data/content.js';
@@ -20,6 +20,7 @@ import { NotificationBell } from './components/NotificationBell.jsx';
 
 import { formatEgp, getPackageText, parseRoute, buildRoutePath, timestampToMillis, getPackageDurationMonths, getPackageDurationText, isPackageActive, getActivePackagePromotion, getPackageFriendsOffer, getPromotionCopy, getFriendsOfferCopy, OfferCountdown, OfferSubscriberProgress, createPackageSnapshot, isSubscriptionExpired } from './lib/appHelpers.jsx';
 import { applySeoMeta } from './lib/seo.js';
+import { getFreeDaysLeft, getFreeStartNoticeKey, resolveFreeBannerAction, shouldShowFreeBanner } from './lib/access.js';
 import { Settle } from '@lucasmarkes/hairline/react';
 import { Modal, EmMark, Hero, About, Packages, Gallery, HowItWorks, Faq } from './components/shared.jsx';
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
@@ -28,7 +29,7 @@ const Legal = lazy(() => import('./pages/Legal.jsx'));
 const SupportPage = lazy(() => import('./pages/SupportPage.jsx'));
 function App() {
   const { t, language, dir, setLanguage } = useLanguage();
-  const { user, profile, isAdmin, loading: authLoading, logout } = useAuth();
+  const { user, profile, isAdmin, loading: authLoading, profileLoading, logout, refreshProfile } = useAuth();
   const [view, setView] = useState(() => parseRoute(window.location.pathname).view);
   const [dashboardTab, setDashboardTab] = useState(() => {
     const route = parseRoute(window.location.pathname);
@@ -51,7 +52,21 @@ function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [pendingCheckout, setPendingCheckout] = useState(null);
+  const [authIntent, setAuthIntent] = useState(null);
   const [activeSection, setActiveSection] = useState('home');
+  const [freeBannerNow, setFreeBannerNow] = useState(() => Date.now());
+  const [freeBannerNoticeKey, setFreeBannerNoticeKey] = useState('');
+  const [freeStartPending, setFreeStartPending] = useState(false);
+  const [freeBannerDismissed, setFreeBannerDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('elevate.freeBannerDismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const profileRef = useRef(profile);
+  const userRef = useRef(user);
+  const authHandledRef = useRef(null);
   const { overrides: packageOverrides, pricesLoading: packagePricesLoading } = usePackageOverrides();
 
   useEffect(() => {
@@ -79,6 +94,23 @@ function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('elevate-theme', theme);
   }, [theme]);
+
+  // Auth modal callbacks must read the newest profile even when the account
+  // was still loading at the moment the banner button was pressed.
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  // Keep the "days left" copy honest as time passes; access itself is still
+  // decided from server time in rules and in the callable.
+  useEffect(() => {
+    const timer = window.setInterval(() => setFreeBannerNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Mirror view state to the URL (covers every tab switch, including
   // notification deep-links and inner tab bars, with no per-site changes).
@@ -124,17 +156,201 @@ function App() {
     else window.scrollTo(0, 0);
   };
 
-  const openAuth = () => setAuthOpen(true);
+  const goToPackages = () => {
+    setRouteNotFound(false);
+    setView('home');
+    window.setTimeout(() => document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' }), 20);
+  };
+
+  const openAuth = () => {
+    authHandledRef.current = null;
+    setAuthIntent(null);
+    setPendingCheckout(null);
+    setFreeBannerNoticeKey('');
+    setAuthOpen(true);
+  };
+
+  const openFreeWeekAuth = () => {
+    authHandledRef.current = null;
+    setPendingCheckout(null);
+    setAuthIntent('free-week');
+    setFreeBannerNoticeKey('');
+    setAuthOpen(true);
+  };
+
+  // AuthSection unmounts as soon as Firebase publishes the new user, so the
+  // hand-off is handled by an App-level effect. Closing the outer modal
+  // (Escape / backdrop / X) abandons the pending intent.
+  const abandonAuth = () => {
+    authHandledRef.current = null;
+    setAuthOpen(false);
+    setAuthIntent(null);
+    setPendingCheckout(null);
+  };
 
   const startCheckout = (packageId) => {
     setSelectedPackage(packageId);
     if (!user) {
+      authHandledRef.current = null;
+      setAuthIntent('checkout');
+      setFreeBannerNoticeKey('');
       setAuthOpen(true);
       setPendingCheckout(packageId);
       return;
     }
     setCheckoutOpen(true);
   };
+
+  const dismissFreeBanner = () => {
+    setFreeBannerDismissed(true);
+    try {
+      window.sessionStorage.setItem('elevate.freeBannerDismissed', '1');
+    } catch {
+      /* private mode — the banner stays hidden for this render/session only */
+    }
+  };
+
+  const followFreeBannerDecision = (decision) => {
+    if (decision.action === 'dashboard') {
+      setRouteNotFound(false);
+      setView('dashboard');
+      return;
+    }
+    if (decision.action === 'packages') {
+      goToPackages();
+      return;
+    }
+    setFreeBannerNoticeKey(decision.reason === 'no_profile' ? 'refresh' : 'generic');
+  };
+
+  const activateFreeWeek = async (
+    latestProfile = profileRef.current,
+    latestUser = userRef.current,
+    accountIsAdmin = isAdmin
+  ) => {
+    // Re-decide from the live profile: a paid/admin/expired account must never
+    // reach the callable, even if the UI was rendered from stale state.
+    const decision = resolveFreeBannerAction(latestProfile, {
+      isAdmin: accountIsAdmin || latestProfile?.role === 'admin',
+      nowMs: Date.now()
+    });
+    if (decision.action !== 'start') {
+      followFreeBannerDecision(decision);
+      return;
+    }
+
+    if (!latestUser) {
+      setFreeBannerNoticeKey('loginAgain');
+      authHandledRef.current = null;
+      setAuthIntent('free-week');
+      setAuthOpen(true);
+      return;
+    }
+    if (!latestUser.emailVerified && !latestUser.phoneNumber) {
+      setFreeBannerNoticeKey('verifyIdentity');
+      return;
+    }
+
+    setFreeStartPending(true);
+    setFreeBannerNoticeKey('');
+    let activated = false;
+    try {
+      await startFreeWeek();
+      activated = true;
+    } catch (error) {
+      // Never surface Firebase's raw English message in the public banner.
+      setFreeBannerNoticeKey(getFreeStartNoticeKey(error));
+    } finally {
+      setFreeStartPending(false);
+    }
+    if (!activated) return;
+
+    // The callable already wrote the profile. A failed refresh is not a failed
+    // activation, so navigate either way and let the dashboard re-read it.
+    try {
+      await refreshProfile();
+    } catch {
+      /* best effort — the server write already succeeded */
+    }
+    setFreeBannerNoticeKey('');
+    setView('dashboard');
+  };
+
+  const handleFreeBannerAction = () => {
+    if (freeStartPending) return;
+    setFreeBannerNoticeKey('');
+    if (!user) {
+      openFreeWeekAuth();
+      return;
+    }
+    void activateFreeWeek();
+  };
+
+  const handleFreeWeekAfterAuth = async ({ profile: signedInProfile, user: signedInUser }) => {
+    // Use the values published by AuthProvider: refs in this component may not
+    // have been flushed yet in the same effect cycle.
+    const latestProfile = signedInProfile || profileRef.current;
+    const decision = resolveFreeBannerAction(latestProfile, {
+      isAdmin: isAdmin || latestProfile?.role === 'admin',
+      nowMs: Date.now()
+    });
+    if (decision.action === 'start') {
+      await activateFreeWeek(latestProfile, signedInUser || userRef.current, isAdmin);
+      return;
+    }
+    followFreeBannerDecision(decision);
+  };
+
+  const handleAuthSuccess = (signedIn = {}) => {
+    const intent = authIntent;
+    const checkoutAfterLogin = pendingCheckout;
+    setRouteNotFound(false);
+    setAuthOpen(false);
+    setAuthIntent(null);
+    setPendingCheckout(null);
+
+    if (checkoutAfterLogin) {
+      setCheckoutOpen(true);
+      return;
+    }
+    if (intent === 'free-week') {
+      void handleFreeWeekAfterAuth({
+        profile: signedIn.profile || profileRef.current,
+        user: signedIn.user || userRef.current
+      });
+      return;
+    }
+    setView('dashboard');
+  };
+
+  // AuthSection unmounts as soon as Firebase publishes the new user, so the
+  // success hand-off lives here and waits for the profile before acting. A
+  // logged-out subscriber must never reach startFreeWeek through the banner.
+  useEffect(() => {
+    if (!authOpen) {
+      authHandledRef.current = null;
+      return undefined;
+    }
+    if (!user || profileLoading || !profile) return undefined;
+    const key = `${user.uid}:${authIntent || 'auth'}:${pendingCheckout || ''}`;
+    if (authHandledRef.current === key) return undefined;
+    authHandledRef.current = key;
+    handleAuthSuccess({ profile, user });
+    return undefined;
+    // handleAuthSuccess is intentionally read fresh on every render; the ref
+    // guard makes repeated runs harmless.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authOpen, authIntent, pendingCheckout, profile, profileLoading, user]);
+
+  const isPublicView = view !== 'dashboard' && view !== 'admin';
+  const freeBannerDecision = shouldShowFreeBanner(profile, { isLoggedIn: Boolean(user), isAdmin, nowMs: freeBannerNow });
+  const showFreeBanner = isPublicView
+    && !routeNotFound
+    && !authLoading
+    && (user ? Boolean(profile) : true)
+    && !freeBannerDismissed
+    && freeBannerDecision.show;
+  const freeDaysLeft = freeBannerDecision.state === 'free_active' ? getFreeDaysLeft(profile, freeBannerNow) : 0;
 
   return (
     <div className="app-shell" data-dir={dir}>
@@ -158,6 +374,19 @@ function App() {
         user={user}
         view={view}
       />
+
+      {showFreeBanner && (
+        <FreeWeekBanner
+          state={freeBannerDecision.state}
+          daysLeft={freeDaysLeft}
+          language={language}
+          notice={freeBannerNoticeKey ? t(`freeBanner.notice.${freeBannerNoticeKey}`) : ''}
+          pending={freeStartPending}
+          onAction={handleFreeBannerAction}
+          onClose={dismissFreeBanner}
+          t={t}
+        />
+      )}
 
       {routeNotFound ? (
         <main className="section">
@@ -234,7 +463,7 @@ function App() {
         )
       ) : (
         <main>
-          <Hero t={t} onCheckout={() => startCheckout('momentum')} />
+          <Hero t={t} onCheckout={goToPackages} />
           <About t={t} />
           <Packages t={t} language={language} onCheckout={startCheckout} overrides={packageOverrides} pricesLoading={packagePricesLoading} />
           <Gallery t={t} />
@@ -256,19 +485,12 @@ function App() {
         </Modal>
       )}
 
-      {authOpen && !user && (
-        <Modal onClose={() => setAuthOpen(false)} labelledBy="auth-title">
+      {authOpen && (!user || profileLoading || !profile) && (
+        <Modal onClose={abandonAuth} labelledBy="auth-title">
           <AuthSection
+            key={authIntent || 'auth'}
+            initialMode={authIntent === 'free-week' ? 'signup' : 'login'}
             t={t}
-            setOpen={setAuthOpen}
-            onDashboard={() => {
-              if (pendingCheckout) {
-                setCheckoutOpen(true);
-                setPendingCheckout(null);
-              } else {
-                setView('dashboard');
-              }
-            }}
           />
         </Modal>
       )}
@@ -284,6 +506,78 @@ function App() {
       />
       <WhatsAppButton t={t} />
     </div>
+  );
+}
+
+function toLocaleCount(count, language) {
+  if (language !== 'ar') return String(count);
+  const arabicDigits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(count).replace(/\d/g, (digit) => arabicDigits[Number(digit)]);
+}
+
+function getFreeBannerCopy(state, daysLeft, language, t) {
+  if (state === 'free_active') {
+    const remaining = daysLeft === 1
+      ? t('freeBanner.freeActive.oneDay')
+      : t('freeBanner.freeActive.days').replace('{{count}}', toLocaleCount(daysLeft, language));
+    return {
+      title: t('freeBanner.freeActive.title'),
+      detail: `${remaining} ${t('freeBanner.freeActive.body')}`,
+      short: remaining,
+      cta: t('freeBanner.freeActive.cta')
+    };
+  }
+  if (state === 'free_expired') {
+    return {
+      title: t('freeBanner.freeExpired.title'),
+      detail: t('freeBanner.freeExpired.body'),
+      short: t('freeBanner.freeExpired.short'),
+      cta: t('freeBanner.freeExpired.cta')
+    };
+  }
+  if (state === 'eligible') {
+    return {
+      title: t('freeBanner.eligible.title'),
+      detail: t('freeBanner.eligible.body'),
+      short: t('freeBanner.eligible.short'),
+      cta: t('freeBanner.eligible.cta')
+    };
+  }
+  return {
+    title: t('freeBanner.loggedOut.title'),
+    detail: t('freeBanner.loggedOut.body'),
+    short: t('freeBanner.loggedOut.short'),
+    cta: t('freeBanner.loggedOut.cta')
+  };
+}
+
+function FreeWeekBanner({ daysLeft, language, notice, onAction, onClose, pending, state, t }) {
+  const copy = getFreeBannerCopy(state, daysLeft, language, t);
+  return (
+    <aside className="public-free-banner" data-state={state} role="status" aria-live="polite">
+      <span className="public-free-banner__corner public-free-banner__corner--top" aria-hidden="true">NEW</span>
+      <span className="public-free-banner__corner public-free-banner__corner--bottom" aria-hidden="true">NEW</span>
+      <div className="public-free-banner__text">
+        <strong>{copy.title}</strong>
+        <span className="public-free-banner__detail">{copy.detail}</span>
+        <span className="public-free-banner__short">{copy.short}</span>
+        {notice && <span className="public-free-banner__notice">{notice}</span>}
+      </div>
+      <span className="public-free-banner__marker" aria-hidden="true">•</span>
+      <button className="public-free-banner__action" type="button" onClick={onAction} disabled={pending}>
+        <span>{pending ? t('freeBanner.starting') : copy.cta}</span>
+        <ArrowRight size={18} aria-hidden="true" />
+      </button>
+      <button
+        className="public-free-banner__close"
+        type="button"
+        onClick={onClose}
+        aria-label={t('freeBanner.close')}
+        title={t('freeBanner.close')}
+      >
+        <X size={16} aria-hidden="true" />
+      </button>
+    </aside>
   );
 }
 
@@ -912,9 +1206,9 @@ function GoogleMark({ size = 18 }) {
   );
 }
 
-function AuthSection({ onDashboard, setOpen, t }) {
+function AuthSection({ initialMode = 'login', t }) {
   const auth = useAuth();
-  const [mode, setMode] = useState('login');
+  const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
   const [error, setError] = useState('');
   const [resetStatus, setResetStatus] = useState('');
@@ -953,13 +1247,6 @@ function AuthSection({ onDashboard, setOpen, t }) {
       /* storage unavailable (private mode) — the submit lock still applies */
     }
   };
-
-  useEffect(() => {
-    if (auth.user) {
-      setOpen(false);
-      onDashboard();
-    }
-  }, [auth.user, onDashboard, setOpen]);
 
   useEffect(() => () => {
     try {

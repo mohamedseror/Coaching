@@ -1,4 +1,3 @@
-/* global console */
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';

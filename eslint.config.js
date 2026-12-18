@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', '.agents/**', '.opencode/**', '.wrangler/**']
+    ignores: ['dist/**', 'node_modules/**', '.agents/**', '.opencode/**', '.wrangler/**', 'tmp-*']
   },
   {
     // Backend runs on Node (CommonJS): lint it with Node globals instead of
@@ -14,6 +14,17 @@ export default [
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'commonjs',
+      globals: {
+        ...globals.node
+      }
+    }
+  },
+  {
+    // Repo scripts run on Node; local temp checks are ignored above.
+    files: ['scripts/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
       globals: {
         ...globals.node
       }

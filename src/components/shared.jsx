@@ -170,6 +170,58 @@ export function Hero({ onCheckout, t }) {
 }
 
 
+function CountUpStat({ value }) {
+  const elementRef = useRef(null);
+  const [display, setDisplay] = useState(value);
+
+  useEffect(() => {
+    const node = elementRef.current;
+    const match = String(value).match(/^(\d+(?:\.\d+)?)(.*)$/);
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (!node || !match || motion.matches || !('IntersectionObserver' in window)) return undefined;
+
+    const target = Number(match[1]);
+    const decimals = (match[1].split('.')[1] || '').length;
+    const suffix = match[2];
+    let frame = 0;
+    let startedAt;
+    setDisplay(`${(0).toFixed(decimals)}${suffix}`);
+
+    const tick = (time) => {
+      startedAt ??= time;
+      const progress = Math.min((time - startedAt) / 1600, 1);
+      const eased = 1 - (1 - progress) ** 3;
+      setDisplay(progress === 1 ? value : `${(target * eased).toFixed(decimals)}${suffix}`);
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      frame = requestAnimationFrame(tick);
+    }, { threshold: 0.5 });
+    observer.observe(node);
+
+    const finish = () => {
+      if (!motion.matches) return;
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      setDisplay(value);
+    };
+    motion.addEventListener('change', finish);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      motion.removeEventListener('change', finish);
+    };
+  }, [value]);
+
+  return (
+    <dd ref={elementRef} aria-label={value} style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <span aria-hidden="true">{display}</span>
+    </dd>
+  );
+}
+
 export function About({ t }) {
   const [portraitFailed, setPortraitFailed] = useState(false);
 
@@ -212,7 +264,7 @@ export function About({ t }) {
             {stats.map((stat) => (
               <div className="stat-tile" key={stat.key}>
                 <dt>{t(`about.stats.${stat.key}`)}</dt>
-                <dd>{stat.value}</dd>
+                <CountUpStat value={stat.value} />
               </div>
             ))}
           </dl>

@@ -1226,7 +1226,7 @@ blockquote {
   line-height: 1;
 }
 
-.stat-tile span,
+.stat-tile > span,
 .stat-tile dt {
   display: block;
   color: var(--muted);
@@ -3723,6 +3723,276 @@ textarea:focus {
 .free-week-banner p {
   margin: 0.25rem 0 0;
   color: var(--text);
+}
+
+/* Public free-week banner: full width, directly under the sticky header. */
+.public-free-banner {
+  position: relative;
+  z-index: 19;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: clamp(10px, 1.8vw, 22px);
+  width: calc(100% - clamp(28px, 4vw, 56px));
+  min-height: 56px;
+  margin: 8px auto;
+  padding: 8px clamp(14px, 2.6vw, 26px);
+  overflow: visible;
+  border: 1px solid color-mix(in srgb, var(--moss) 48%, transparent);
+  border-radius: 8px;
+  background: linear-gradient(100deg, #253808 0%, #2b4210 100%);
+  color: var(--ink);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+}
+
+.public-free-banner__marker {
+  color: var(--moss);
+  font-size: 1.35rem;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+.public-free-banner__corner {
+  position: absolute;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: #182500;
+  background: linear-gradient(135deg, #d8b75c, #f0d989);
+  width: 62px;
+  height: 38px;
+  font-family: var(--font-sans);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+
+.public-free-banner__corner--top {
+  top: -1px;
+  left: -1px;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  align-items: start;
+  justify-items: start;
+  padding: 8px 0 0 8px;
+  color: #253808;
+}
+
+.public-free-banner__corner--bottom {
+  right: -1px;
+  bottom: -1px;
+  clip-path: polygon(100% 100%, 0 100%, 100% 0);
+  align-items: end;
+  justify-items: end;
+  padding: 0 8px 8px 0;
+  color: #253808;
+}
+
+:root[data-theme='light'] .public-free-banner {
+  background: linear-gradient(100deg, #253808 0%, #2b4210 100%);
+  color: var(--button-text);
+}
+
+.public-free-banner__text {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 14px;
+  min-width: 0;
+  padding-left: 28px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+[data-dir='ltr'] .public-free-banner__text {
+  text-align: center;
+}
+
+[data-dir='rtl'] .public-free-banner__text {
+  text-align: center;
+}
+
+.public-free-banner__text strong {
+  font-family: var(--font-display);
+  font-size: clamp(0.95rem, 1.7vw, 1.15rem);
+  font-weight: 700;
+}
+
+.public-free-banner__detail,
+.public-free-banner__short {
+  color: color-mix(in srgb, currentColor 76%, transparent);
+  font-size: 0.86rem;
+}
+
+.public-free-banner__detail {
+  display: none;
+}
+
+.public-free-banner__short {
+  display: inline;
+}
+
+.public-free-banner__notice {
+  flex-basis: 100%;
+  color: var(--brass);
+  font-size: 0.8rem;
+}
+
+.public-free-banner__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 7px 14px;
+  border: 1px solid color-mix(in srgb, var(--button-text) 22%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--button-text) 12%, transparent);
+  color: var(--button-text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--button-text) 12%, transparent);
+  transition: transform 180ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+
+.public-free-banner__action:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--button-text) 20%, transparent);
+  border-color: color-mix(in srgb, var(--button-text) 34%, transparent);
+}
+
+.public-free-banner__action:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.public-free-banner__action:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.public-free-banner__close {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, currentColor 82%, transparent);
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.public-free-banner__close:hover {
+  background: color-mix(in srgb, var(--button-text) 12%, transparent);
+  color: var(--button-text);
+}
+
+@media (max-width: 760px) {
+  .public-free-banner {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    width: calc(100% - 20px);
+    min-height: 46px;
+    margin: 5px auto;
+    padding: 6px 9px 6px 12px;
+    border-radius: 7px;
+  }
+
+  .public-free-banner__text {
+    justify-content: flex-start;
+    text-align: start;
+    padding-left: 10px;
+  }
+
+  .public-free-banner__text strong {
+    display: none;
+  }
+
+  .public-free-banner__short {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 0.8rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .public-free-banner__notice {
+    font-size: 0.76rem;
+  }
+
+  .public-free-banner__marker {
+    display: none;
+  }
+
+  .public-free-banner__corner--top {
+    width: 48px;
+    height: 31px;
+    padding: 6px 0 0 6px;
+    font-size: 0.5rem;
+  }
+
+  .public-free-banner__corner--bottom {
+    width: 48px;
+    height: 31px;
+    padding: 0 6px 6px 0;
+    font-size: 0.5rem;
+  }
+
+  .public-free-banner__action {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 0.76rem;
+  }
+
+  .public-free-banner__action svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .public-free-banner__close {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-free-banner__action,
+  .public-free-banner__close {
+    transition: none;
+  }
+}
+
+/*
+ * Keep the original selectors below out of the cascade. The reference banner
+ * uses a quiet framed strip rather than the previous full-bleed pill treatment.
+ */
+.public-free-banner__icon {
+  display: none;
+}
+
+/*
+ * Legacy declarations retained only as a guard for older cached markup.
+ */
+.public-free-banner__action svg {
+  color: var(--brass);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-free-banner__action,
+  .public-free-banner__close {
+    transition: none;
+  }
+
+  .public-free-banner__action:hover:not(:disabled),
+  .public-free-banner__action:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .free-locked-panel {

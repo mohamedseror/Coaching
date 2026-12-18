@@ -179,6 +179,47 @@ export function shouldShowFreeBanner(profile, { isLoggedIn = false, isAdmin = fa
   return { show: true, state: 'eligible' };
 }
 
+/**
+ * UI-only routing for the public banner and for the "signed in through the
+ * banner" hand-off. It is deliberately profile-driven and never trusts which
+ * button was clicked. The callable still re-checks eligibility server-side.
+ * No server mirror is needed: this does not change an access decision.
+ */
+export function resolveFreeBannerAction(profile, { isAdmin = false, nowMs = Date.now() } = {}) {
+  if (isAdmin || profile?.role === 'admin') return { action: 'dashboard', reason: 'admin' };
+  if (!profile) return { action: 'notice', reason: 'no_profile' };
+
+  const access = getAccessState(profile, nowMs);
+  if (access === 'paid_active') return { action: 'dashboard', reason: 'paid_active' };
+  if (access === 'paid_expired' || access === 'paid_paused') return { action: 'packages', reason: 'paid_expired' };
+  if (hasEverHadPaidSubscription(profile)) return { action: 'dashboard', reason: 'paid_history' };
+  if (access === 'free_active') return { action: 'dashboard', reason: 'free_active' };
+  if (access === 'free_expired') return { action: 'packages', reason: 'free_expired' };
+
+  const decision = canStartFreeWeek(profile);
+  if (decision.ok) return { action: 'start', reason: 'eligible' };
+  if (decision.reason === 'already_active') return { action: 'dashboard', reason: 'already_active' };
+  if (decision.reason === 'already_used') return { action: 'packages', reason: 'already_used' };
+  return { action: 'notice', reason: decision.reason };
+}
+
+/**
+ * Maps a callable refusal to a copy key so no raw Firebase/English error text
+ * ever reaches the banner.
+ */
+export function getFreeStartNoticeKey(error) {
+  const code = String(error?.code || '');
+  const message = String(error?.message || '');
+  if (code.includes('unauthenticated')) return 'loginAgain';
+  if (code.includes('permission-denied')) return 'notAllowed';
+  if (code.includes('not-found')) return 'refresh';
+  if (code.includes('failed-precondition') || code.includes('already-exists')) {
+    if (/verif/i.test(message)) return 'verifyIdentity';
+    if (/free week|subscription/i.test(message)) return 'unavailable';
+  }
+  return 'generic';
+}
+
 export function canUseFeature(profile, feature, nowMs = Date.now()) {
   const access = getAccessState(profile, nowMs);
   if (access === 'admin' || access === 'paid_active') return { ok: true, reason: 'paid' };
