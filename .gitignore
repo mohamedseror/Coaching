@@ -16,3 +16,5 @@ dist/
 .agents/
 .opencode/
 skills-lock.json
+# Local agent instructions (not part of the public app repository)
+AGENTS.md
