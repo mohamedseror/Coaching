@@ -46,7 +46,11 @@ service cloud.firestore {
     // --- Free-week support ---
     // Existing accounts without plan fields are treated as paid (no free week).
     // subscriptionStatus and the payment flow stay untouched: a free account is
-    // identified only by plan == 'free' and an unexpired freeEndsAt.
+    // identified only by plan == 'free', an unexpired freeEndsAt, and NO active
+    // paid subscription. A confirmed payment wins even if a stale plan field
+    // still says 'free' (the confirm/webhook flows now write plan: 'paid').
+    // Keep these decisions in sync with src/lib/access.js and
+    // functions/lib/freeTier.js.
     function callerUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
@@ -54,13 +58,22 @@ service cloud.firestore {
     function isFreePlanUser() {
       return signedIn() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        callerUserData().get('plan', 'paid') == 'free';
+        callerUserData().get('plan', 'paid') == 'free' &&
+        callerUserData().get('subscriptionStatus', 'pending') != 'active';
     }
 
     function isActiveFreeUser() {
       return isFreePlanUser() &&
+        callerUserData().get('role', 'client') != 'admin' &&
         callerUserData().get('freeEndsAt', null) != null &&
         request.time < callerUserData().get('freeEndsAt', null);
+    }
+
+    function isExpiredFreeUser() {
+      return isFreePlanUser() &&
+        callerUserData().get('role', 'client') != 'admin' &&
+        callerUserData().get('freeEndsAt', null) != null &&
+        request.time >= callerUserData().get('freeEndsAt', null);
     }
 
     function canReadPaidContent() {
@@ -161,7 +174,11 @@ service cloud.firestore {
     }
 
     match /videos/{videoId} {
-      allow read: if isAdmin() || (signedIn() && hasApprovedSubscription());
+      // Paid/admin access is unchanged. An ACTIVE free account may read only
+      // explicitly flagged preview videos; expired free accounts read nothing.
+      allow read: if canReadPaidContent() || (
+        signedIn() && isActiveFreeUser() && resource.data.get('freePreview', false) == true
+      );
       allow write: if isAdmin();
     }
 
@@ -248,15 +265,24 @@ service cloud.firestore {
     }
 
     match /dailyLogs/{logId} {
+      // Reads of own past data remain allowed. Writes are blocked only for
+      // expired-free users (after freeEndsAt, server time). Paid/legacy/admin
+      // behavior is unchanged; active-free users can still write during the week.
       allow read: if isAdmin() || (signedIn() && (resource == null || resource.data.userId == request.auth.uid));
-      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid && !isExpiredFreeUser();
+      allow update: if signedIn() && resource.data.userId == request.auth.uid && !isExpiredFreeUser();
       allow delete: if isAdmin();
     }
 
     match /proposedPlans/{planId} {
-      allow read: if isAdmin() || (signedIn() && (resource == null || resource.data.userId == request.auth.uid));
-      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      // Plan-change requests are a paid coaching feature. Free accounts can see
+      // neither their own nor anyone else's requests, and cannot create them.
+      // NOTE: this also blocks direct reads for paid-expired/paused/pending/
+      // unapproved clients vs the old owner-only rule (see report).
+      allow read: if isAdmin() || (
+        signedIn() && resource.data.userId == request.auth.uid && canReadPaidContent()
+      );
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid && canReadPaidContent();
       allow update, delete: if isAdmin();
     }
 
@@ -282,7 +308,13 @@ service cloud.firestore {
     }
 
     match /clientFiles/{fileId} {
-      allow read: if isAdmin() || (signedIn() && resource.data.clientId == request.auth.uid);
+      // Coach-uploaded files stay paid-only; free accounts must not reach them
+      // through a direct query or a guessed document id.
+      // NOTE: this also blocks direct reads for paid-expired/paused/pending/
+      // unapproved clients vs the old owner-only rule (see report).
+      allow read: if isAdmin() || (
+        signedIn() && resource.data.clientId == request.auth.uid && canReadPaidContent()
+      );
       allow create, update, delete: if isAdmin();
     }
 

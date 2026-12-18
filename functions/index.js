@@ -10,11 +10,17 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const fetch = require('node-fetch');
 const freeTier = require('./lib/freeTier');
+const { FieldValue } = require('firebase-admin/firestore');
 
 if (!admin.apps.length) {
   admin.initializeApp();
 }
 const db = admin.firestore();
+
+// Emulator-only test hook: mock Gemini replies only when the Functions
+// emulator is actually running AND MOCK_GEMINI=1 is explicitly set. Never
+// active in a deployed function even if the env var leaks into config.
+const USE_MOCK_GEMINI = process.env.FUNCTIONS_EMULATOR === 'true' && process.env.MOCK_GEMINI === '1';
 
 const PAYMOB_API_KEY = defineSecret('PAYMOB_API_KEY');
 const PAYMOB_HMAC_SECRET = defineSecret('PAYMOB_HMAC_SECRET');
@@ -183,7 +189,7 @@ exports.startFreeWeek = onCall({ cors: ALLOWED_ORIGINS }, async (request) => {
     // this decision, so a second call sees the fields and is refused.
     transaction.update(userRef, {
       ...next,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      updatedAt: FieldValue.serverTimestamp()
     });
     return next;
   });
@@ -257,7 +263,7 @@ exports.paymobWebhook = onRequest({ secrets: [PAYMOB_HMAC_SECRET] }, async (req,
         await reservationRef.update({
           status: success ? 'confirmed' : 'payment_failed',
           paymobTransactionId: obj.id || null,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          updatedAt: FieldValue.serverTimestamp()
         });
 
         if (success) {
@@ -266,11 +272,15 @@ exports.paymobWebhook = onRequest({ secrets: [PAYMOB_HMAC_SECRET] }, async (req,
             const userRef = db.collection('users').doc(reservation.userId);
             const userSnap = await userRef.get();
             const userData = userSnap.exists ? userSnap.data() : {};
-            const confirmedAt = admin.firestore.FieldValue.serverTimestamp();
+            const confirmedAt = FieldValue.serverTimestamp();
             const userUpdates = {
               subscriptionStatus: 'active',
               // Payment approval implies account approval (single-step flow stays working).
               accountApproved: true,
+              // An active paid subscription always wins over a free week. A
+              // client who buys during an active free week gets full access
+              // immediately; no free timestamp is rewritten.
+              plan: 'paid',
               confirmedAt,
               updatedAt: confirmedAt
             };
@@ -393,17 +403,17 @@ async function ensureChatForNewMessage(userId, prompt) {
           userId,
           title: 'Previous chats',
           messageCount: legacyDocs.length,
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp()
         });
         const batch = db.batch();
         legacyDocs.forEach((d) => {
           batch.update(d.ref, { chatId: legacyRef.id });
         });
-        batch.set(userRef, { aiChatMigrated: true, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        batch.set(userRef, { aiChatMigrated: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
         await batch.commit();
       } else if (userSnap.exists) {
-        await userRef.set({ aiChatMigrated: true, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        await userRef.set({ aiChatMigrated: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       }
     }
   } catch (err) {
@@ -414,8 +424,8 @@ async function ensureChatForNewMessage(userId, prompt) {
     userId,
     title,
     messageCount: 0,
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp()
   });
   return chatRef.id;
 }
@@ -436,38 +446,52 @@ exports.askAiCoach = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY] }
   }
 
   const apiKey = (typeof GEMINI_API_KEY.value === 'function' ? GEMINI_API_KEY.value() : '') || process.env.GEMINI_API_KEY || '';
-  if (!apiKey) {
+  if (!apiKey && !USE_MOCK_GEMINI) {
     throw new HttpsError('failed-precondition', 'AI Service is not currently configured.');
   }
 
   const todayStr = formatLocalDate();
   const aiUsageRef = db.collection('aiUsage').doc(userId);
+  const profileRef = db.collection('users').doc(userId);
 
-  // Atomic transaction to enforce daily limit & rate limiting
+  // Atomic transaction to enforce access, daily limit & rate limiting.
+  // The profile is read in the same transaction as the usage counter, so an
+  // expiry or a payment confirmation cannot race past the decision.
   const usageResult = await db.runTransaction(async (transaction) => {
-    const docSnap = await transaction.get(aiUsageRef);
+    const [docSnap, profileSnap] = await Promise.all([
+      transaction.get(aiUsageRef),
+      transaction.get(profileRef)
+    ]);
     let data = docSnap.exists ? docSnap.data() : null;
+    const profile = profileSnap.exists ? profileSnap.data() : null;
+    const now = Date.now();
+
+    // Free-week expiry is server-time based: no cron, no client-controlled date.
+    if (freeTier.getAccessState(profile, now) === 'free_expired') {
+      throw new HttpsError('permission-denied', 'Your free week has ended. Subscribe to continue using the AI coach.');
+    }
 
     // Per-client override first, then the admin-configured global default
-    // (systemSettings/aiConfig), then the hardcoded fallback.
-    let dailyLimit = data?.dailyLimit;
-    if (dailyLimit == null) {
+    // (systemSettings/aiConfig), then the hardcoded fallback. Active free
+    // accounts are then capped to one message/day (mirrored in access.js).
+    let configuredLimit = data?.dailyLimit;
+    if (configuredLimit == null) {
       try {
         const globalSnap = await transaction.get(db.collection('systemSettings').doc('aiConfig'));
         const globalVal = Number(globalSnap.exists ? globalSnap.data()?.globalDailyLimit : NaN);
         if (Number.isFinite(globalVal) && globalVal > 0) {
-          dailyLimit = Math.min(100, Math.max(1, Math.round(globalVal)));
+          configuredLimit = Math.min(100, Math.max(1, Math.round(globalVal)));
         }
       } catch {
         // Fall through to the hardcoded default.
       }
     }
-    dailyLimit = dailyLimit ?? DEFAULT_DAILY_LIMIT;
+    configuredLimit = configuredLimit ?? DEFAULT_DAILY_LIMIT;
+    const dailyLimit = freeTier.resolveAiDailyLimit(profile, configuredLimit, now);
     let questionsUsed = data?.questionsUsed ?? 0;
     let date = data?.date ?? todayStr;
     let lastRequestTime = data?.lastRequestTime ?? 0;
 
-    const now = Date.now();
     if (now - lastRequestTime < 3000) {
       throw new HttpsError('resource-exhausted', 'Please wait a few seconds before asking another question.');
     }
@@ -494,7 +518,7 @@ exports.askAiCoach = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY] }
         questionsUsed,
         dailyLimit,
         lastRequestTime: now,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: FieldValue.serverTimestamp()
       },
       { merge: true }
     );
@@ -527,6 +551,22 @@ exports.askAiCoach = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY] }
   }
   if (!chatId) {
     chatId = await ensureChatForNewMessage(userId, prompt);
+  }
+
+  // Emulator-only mock: allows live callable tests without hitting Gemini.
+  if (USE_MOCK_GEMINI) {
+    const mockReply = 'MOCK_AI_REPLY: ' + prompt.slice(0, 60);
+    try {
+      const batch = db.batch();
+      const now = FieldValue.serverTimestamp();
+      const userMsgRef = db.collection('aiChatMessages').doc();
+      batch.set(userMsgRef, { userId, chatId, role: 'user', content: prompt, createdAt: now });
+      const assistantMsgRef = db.collection('aiChatMessages').doc();
+      batch.set(assistantMsgRef, { userId, chatId, role: 'assistant', content: mockReply, createdAt: now });
+      batch.set(db.collection('aiChats').doc(chatId), { messageCount: FieldValue.increment(2), updatedAt: now }, { merge: true });
+      await batch.commit();
+    } catch (e) { console.warn('Mock AI message store failed:', e); }
+    return { allowed: true, reply: mockReply, remaining: usageResult.remaining, dailyLimit: usageResult.dailyLimit, chatId };
   }
 
   // Fetch client's daily log and nutrition targets context
@@ -591,7 +631,7 @@ exports.askAiCoach = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY] }
       date: todayStr,
       role: 'user',
       text: prompt,
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     });
   } catch (err) {
     console.warn('Could not persist user chat message:', err);
@@ -631,11 +671,11 @@ ${contextInfo ? `[Client Current Context — reference only when relevant]\n${co
         date: todayStr,
         role: 'assistant',
         text: replyText.trim(),
-        createdAt: admin.firestore.FieldValue.serverTimestamp()
+        createdAt: FieldValue.serverTimestamp()
       });
       batch.update(db.collection('aiChats').doc(chatId), {
         messageCount: admin.firestore.FieldValue.increment(2),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: FieldValue.serverTimestamp()
       });
       await batch.commit();
     } catch (err) {
@@ -775,8 +815,8 @@ async function createSystemNotification(id, payload) {
       createdBy: 'system',
       read: false,
       readBy: [],
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
     });
     return true;
   } catch (err) {
@@ -790,8 +830,10 @@ async function createSystemNotification(id, payload) {
  * Subscription expiry sweep (hourly, Africa/Cairo).
  * Flips paid periods that ran past their end date to 'expired'. Firestore
  * rules lock expired accounts out of gated content (they require
- * subscriptionStatus == 'active'). Accounts with no usable duration data are
- * logged instead of silently skipped forever.
+ * subscriptionStatus == 'active'). Free-week accounts keep subscriptionStatus
+ * == 'pending' and are never selected, so no free account is counted as a paid
+ * expiry. Accounts with no usable duration data are logged instead of silently
+ * skipped forever.
  */
 exports.expireSubscriptions = onSchedule(
   { schedule: '0 * * * *', timeZone: 'Africa/Cairo' },
@@ -823,8 +865,8 @@ exports.expireSubscriptions = onSchedule(
       if (now < endMs) continue;
       batch.update(docSnap.ref, {
         subscriptionStatus: 'expired',
-        subscriptionEndedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        subscriptionEndedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
       });
       ops += 1;
       expired += 1;
@@ -851,7 +893,8 @@ exports.expireSubscriptions = onSchedule(
  * Notifies each active client once for a given subscription end date when
  * that date is within the next 7 days. A renewal that moves the end date
  * forward produces a new notification ID, so the new period gets its own
- * reminder without duplicating the old one.
+ * reminder without duplicating the old one. Free accounts stay 'pending' and
+ * are not queried here, so they never receive paid renewal reminders.
  */
 exports.renewalReminders = onSchedule(
   { schedule: '0 9 * * *', timeZone: 'Africa/Cairo' },
@@ -1069,7 +1112,7 @@ exports.parseMealPlan = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY
       date: todayStr,
       used: used + 1,
       lastRequestTime: Date.now(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
   });
 
@@ -1118,3 +1161,6 @@ exports.parseMealPlan = onCall({ cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY
     throw new HttpsError('internal', error.message || 'Error parsing meal plan.');
   }
 });
+
+
+

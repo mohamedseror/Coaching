@@ -126,6 +126,47 @@ assert.strictEqual(server.resolveAiDailyLimit(freeActive, 10, NOW), 1);
 assert.strictEqual(server.resolveAiDailyLimit(freeEnded, 10, NOW), 10);
 assert.strictEqual(server.resolveAiDailyLimit(legacyPaid, 10, NOW), 10);
 assert.strictEqual(server.resolveAiDailyLimit(admin, 10, NOW), 10);
+assert.strictEqual(client.resolveAiDailyLimit(freeActive, 10, NOW), 1, 'Client must mirror AI cap');
+assert.strictEqual(client.resolveAiDailyLimit({ ...freeActive, plan: 'free', subscriptionStatus: 'active', freeEndsAt: NOW + 5 * DAY }, 10, NOW), 10, 'Paid active wins over free for AI cap');
+
+// --- Edge case 1: buying during an active free week gives immediate full access ---
+// Payment confirmation sets subscriptionStatus='active' and plan='paid'. The
+// active subscription wins everywhere, and the stale free timestamps do not
+// block access.
+const freeActiveThenBought = {
+  ...freeActive,
+  plan: 'paid',
+  subscriptionStatus: 'active',
+  accountApproved: true,
+  purchasedAt: NOW,
+  purchaseSnapshot: { packageId: 'momentum', durationMonths: 1 }
+};
+assert.strictEqual(client.getAccessState(freeActiveThenBought, NOW), 'paid_active');
+assert.strictEqual(server.getAccessState(freeActiveThenBought, NOW), 'paid_active');
+assert.strictEqual(client.canUseFeature(freeActiveThenBought, 'nutrition_plan', NOW).ok, true);
+assert.strictEqual(client.canUseFeature(freeActiveThenBought, 'coach_files', NOW).ok, true);
+assert.strictEqual(server.resolveAiDailyLimit(freeActiveThenBought, 10, NOW), 10);
+assert.strictEqual(client.isFreeWeekActive(freeActiveThenBought, NOW), false);
+assert.strictEqual(client.isFreePlan(freeActiveThenBought), false);
+
+// --- Edge case 2: free week ended, user paid -> admin can activate normally ---
+// The admin activation guard must only block ACTIVE free weeks. An expired-free
+// account that paid is no longer in an active free week, so the guard does not
+// block it; activation also sets plan='paid'.
+const expiredFreePaidThenActivated = {
+  ...freeEnded,
+  plan: 'paid',
+  subscriptionStatus: 'active',
+  accountApproved: true,
+  purchasedAt: NOW,
+  purchasedPackageDurationMonths: 1,
+  purchaseSnapshot: { packageId: 'momentum', durationMonths: 1 }
+};
+assert.strictEqual(client.isFreeWeekActive(freeEnded, NOW), false, 'Expired free week is not active');
+assert.strictEqual(client.isFreeWeekExpired(freeEnded, NOW), true);
+assert.strictEqual(client.getAccessState(expiredFreePaidThenActivated, NOW), 'paid_active');
+assert.strictEqual(client.canUseFeature(expiredFreePaidThenActivated, 'nutrition_plan', NOW).ok, true);
+assert.strictEqual(server.canUseFeature(expiredFreePaidThenActivated, 'videos_preview', NOW).ok, true);
 
 // --- Fields written by startFreeWeek ---
 const fields = server.buildFreeWeekFields(NOW);
@@ -141,6 +182,10 @@ assert.match(rules, /request\.resource\.data\.get\('freeStartedAt', null\) == re
 assert.match(rules, /request\.resource\.data\.get\('freeEndsAt', null\) == resource\.data\.get\('freeEndsAt', null\)/, 'Client must not write freeEndsAt');
 assert.match(rules, /request\.resource\.data\.get\('plan', 'paid'\) == 'paid'/, 'New accounts must not self-assign free');
 assert.match(rules, /subscriptionStatus == 'active'/, 'Existing paid-content gate must stay intact');
+assert.match(rules, /canReadPaidContent\(\) \|\| \(/, 'Videos must allow active free preview reads');
+assert.match(rules, /resource\.data\.get\('freePreview', false\) == true/, 'Video preview must require freePreview flag');
+assert.match(rules, /match \/proposedPlans\/\{planId\} \{[\s\S]*?canReadPaidContent\(\)/, 'Proposed plans must be gated from free users');
+assert.match(rules, /match \/clientFiles\/\{fileId\} \{[\s\S]*?canReadPaidContent\(\)/, 'Client files must be gated from free users');
 
 const functionsSource = readFileSync(resolve(root, 'functions', 'index.js'), 'utf8');
 const callableBody = functionsSource.slice(
@@ -154,4 +199,35 @@ for (const forbidden of ['subscriptionStatus', 'accountApproved', 'packageId', '
 assert.match(callableBody, /runTransaction/, 'startFreeWeek must be transaction-safe');
 assert.match(callableBody, /email_verified/, 'startFreeWeek must require verified identity');
 
+assert.match(functionsSource, /exports\.askAiCoach[\s\S]*?resolveAiDailyLimit/, 'askAiCoach must cap free AI usage server-side');
+assert.match(functionsSource, /exports\.askAiCoach[\s\S]*?free_expired/, 'askAiCoach must reject expired free users');
+assert.match(functionsSource, /exports\.paymobWebhook[\s\S]*?plan: 'paid'/, 'Webhook confirmation must set plan to paid');
+assert.match(functionsSource, /where\('subscriptionStatus', '==', 'active'\)/, 'Schedulers must only target active subscriptions');
+
+const adminSource = readFileSync(resolve(root, 'src', 'pages', 'AdminPanel.jsx'), 'utf8');
+assert.match(adminSource, /if \(isFreeWeekActive\(client\)\) \{/, 'Admin activation must block only an ACTIVE free week');
+assert.match(adminSource, /Buying during an active free week must grant full access at once\./, 'Admin confirmation must set plan to paid');
+assert.match(adminSource, /subscriptionStatus: 'active',[\s\S]*?plan: 'paid',/, 'Admin confirmation updates must include plan paid');
+assert.match(adminSource, /plan: 'paid',\s*updatedAt: serverTimestamp\(\)/, 'Admin activation must set plan to paid');
+
+// --- Emulator-only safety guards ---
+assert.match(functionsSource, /process\.env\.FUNCTIONS_EMULATOR === 'true' && process\.env\.MOCK_GEMINI === '1'/, 'MOCK_GEMINI must require the Functions emulator');
+assert.strictEqual((functionsSource.match(/process\.env\.MOCK_GEMINI/g) || []).length, 1, 'MOCK_GEMINI must only be read in the single emulator guard');
+assert.match(functionsSource, /if \(!apiKey && !USE_MOCK_GEMINI\)/, 'API-key bypass must use the emulator-only mock guard');
+assert.match(functionsSource, /if \(USE_MOCK_GEMINI\) \{/, 'Mock Gemini reply must use the emulator-only mock guard');
+
+const firebaseSource = readFileSync(resolve(root, 'src', 'firebase.js'), 'utf8');
+assert.match(firebaseSource, /\['localhost', '127\.0\.0\.1'\]\.includes\(window\.location\.hostname\)/, 'Emulator connection must be limited to local hostnames');
+assert.match(firebaseSource, /VITE_USE_FIREBASE_EMULATORS === 'true' && isLocalHost/, 'Emulator connection must require the explicit env flag AND local hostname');
+
+const collectionHookSource = readFileSync(resolve(root, 'src', 'hooks', 'useFirestoreCollection.js'), 'utf8');
+assert.match(collectionHookSource, /options\.enabled !== false/, 'Collection hook must support callers disabling restricted queries');
+const dashboardSource = readFileSync(resolve(root, 'src', 'pages', 'Dashboard.jsx'), 'utf8');
+assert.match(dashboardSource, /canUseFeature\(profile, 'videos_preview', nowMs\)\.ok/, 'Videos query must be gated by access state');
+assert.match(dashboardSource, /enabled: canReadVideos/, 'Videos query must not run when the account cannot read videos');
 console.log('ALL FREE-TIER TESTS PASSED SUCCESSFULLY! ✅');
+
+
+
+
+

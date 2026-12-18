@@ -3,6 +3,12 @@
  *
  * Existing accounts without plan fields behave exactly as today (paid / no free).
  * A free account must NOT use subscriptionStatus: 'active'.
+ * An active paid subscription always WINS over a stale `plan: 'free'` value.
+ *
+ * KEEP IN SYNC: functions/lib/freeTier.js mirrors the decisions in this file
+ * so the callable backend and the browser cannot disagree. When you change
+ * eligibility, expiry, access state or the AI cap here, make the same change
+ * there and extend the parity checks in scripts/test-free-tier.js.
  */
 
 export const PLAN_FREE = 'free';
@@ -18,7 +24,7 @@ export const FREE_FEATURES = Object.freeze({
   dailyTracking: true,
   progressBasicSummary: true,
   aiCoachLimited: true,
-  freePreviewVideos: true,
+  freePreviewVideos: true
 });
 
 export const LOCKED_FOR_FREE = Object.freeze({
@@ -27,7 +33,7 @@ export const LOCKED_FOR_FREE = Object.freeze({
   coachFiles: true,
   clientTransformations: true,
   nonPreviewVideos: true,
-  deepProgressAnalytics: true,
+  deepProgressAnalytics: true
 });
 
 function toMillis(value) {
@@ -60,8 +66,13 @@ export function getFreeStartedAtMs(profile) {
   return toMillis(profile?.freeStartedAt);
 }
 
+/** A confirmed payment sets subscriptionStatus='active'; that outranks `plan`. */
+export function hasActivePaidSubscription(profile) {
+  return profile?.subscriptionStatus === 'active';
+}
+
 export function isFreePlan(profile) {
-  return profile?.plan === PLAN_FREE;
+  return profile?.plan === PLAN_FREE && !hasActivePaidSubscription(profile);
 }
 
 export function hasUsedFreeWeek(profile) {
@@ -105,12 +116,13 @@ export function getFreeDaysLeft(profile, nowMs = Date.now()) {
 }
 
 export function getEffectivePlan(profile) {
+  if (hasActivePaidSubscription(profile)) return PLAN_PAID;
   if (isFreePlan(profile)) return PLAN_FREE;
   return PLAN_PAID;
 }
 
 export function canAccessPaidCoaching(profile) {
-  return profile?.role === 'admin' || profile?.subscriptionStatus === 'active';
+  return profile?.role === 'admin' || hasActivePaidSubscription(profile);
 }
 
 export function canAccessFreeWeek(profile, nowMs = Date.now()) {
@@ -128,7 +140,7 @@ export function hasAppAccess(profile, nowMs = Date.now()) {
 export function getAccessState(profile, nowMs = Date.now()) {
   if (!profile) return 'none';
   if (profile.role === 'admin') return 'admin';
-  if (profile.subscriptionStatus === 'active') return 'paid_active';
+  if (hasActivePaidSubscription(profile)) return 'paid_active';
   if (isFreeWeekActive(profile, nowMs)) return 'free_active';
   if (isFreeWeekExpired(profile, nowMs)) return 'free_expired';
   if (profile.subscriptionStatus === 'expired') return 'paid_expired';
@@ -141,10 +153,13 @@ export function canStartFreeWeek(profile) {
   if (profile.role === 'admin') return { ok: false, reason: 'admin' };
   if (hasUsedFreeWeek(profile)) return { ok: false, reason: 'already_used' };
   if (hasEverHadPaidSubscription(profile)) return { ok: false, reason: 'paid_history' };
-  if (profile.accountApproved === true && profile.subscriptionStatus === 'active') {
-    return { ok: false, reason: 'already_active' };
-  }
+  if (hasActivePaidSubscription(profile)) return { ok: false, reason: 'already_active' };
   return { ok: true, reason: 'ok' };
+}
+
+/** Free accounts get one AI message/day; every other account keeps its limit. */
+export function resolveAiDailyLimit(profile, configuredLimit, nowMs = Date.now()) {
+  return getAccessState(profile, nowMs) === 'free_active' ? FREE_AI_MESSAGES_PER_DAY : configuredLimit;
 }
 
 export function shouldShowFreeBanner(profile, { isLoggedIn = false, isAdmin = false, nowMs = Date.now() } = {}) {

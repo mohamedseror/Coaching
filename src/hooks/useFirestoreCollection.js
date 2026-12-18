@@ -8,7 +8,8 @@ import {
   limit,
   onSnapshot,
   orderBy,
-  query
+  query,
+  where
 } from '../firebase';
 
 // Live-syncs admin-edited price/name overrides for the 3 packages.
@@ -97,21 +98,31 @@ export function usePublicResults(fallback) {
   return results;
 }
 
-export function useFirestoreCollection(collectionName, fallback = [], max = 12) {
+export function useFirestoreCollection(collectionName, fallback = [], max = 12, options = {}) {
   const [items, setItems] = useState(fallback);
   const [loading, setLoading] = useState(hasFirebaseConfig);
+  // Free preview videos use an equality-only query so Firestore does not need
+  // a composite index; the caller sorts by createdAt if order matters.
+  const freePreviewOnly = options.freePreviewOnly === true;
+  // Callers gate restricted collections by access state; when disabled we
+  // never issue the query (avoids permission-denied listener errors).
+  const enabled = options.enabled !== false;
 
   useEffect(() => {
     let cancelled = false;
 
     async function loadItems() {
-      if (!db) {
+      if (!db || !enabled) {
+        if (!enabled) setItems([]);
         setLoading(false);
         return;
       }
 
       try {
-        const q = query(collection(db, collectionName), orderBy('createdAt', 'desc'), limit(max));
+        const base = collection(db, collectionName);
+        const q = freePreviewOnly
+          ? query(base, where('freePreview', '==', true), limit(max))
+          : query(base, orderBy('createdAt', 'desc'), limit(max));
         const snapshot = await getDocs(q);
         const docs = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
         if (!cancelled && docs.length) setItems(docs);
@@ -127,7 +138,7 @@ export function useFirestoreCollection(collectionName, fallback = [], max = 12) 
     return () => {
       cancelled = true;
     };
-  }, [collectionName, fallback, max]);
+  }, [collectionName, fallback, freePreviewOnly, max, enabled]);
 
   return { items, loading };
 }

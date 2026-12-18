@@ -3666,6 +3666,12 @@ textarea:focus {
   color: var(--button-text);
 }
 
+.subscription-pill.free {
+  background: rgba(195, 160, 106, 0.18);
+  border-color: rgba(195, 160, 106, 0.55);
+  color: var(--deep);
+}
+
 .dashboard-grid,
 .admin-grid {
   display: grid;
@@ -3699,6 +3705,54 @@ textarea:focus {
   min-height: 180px;
   border: 1px dashed rgba(18, 60, 58, 0.24);
   text-align: center;
+  gap: 0.5rem;
+  padding: 1.25rem;
+}
+
+.free-week-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid rgba(195, 160, 106, 0.45);
+  background: linear-gradient(135deg, rgba(195, 160, 106, 0.14), rgba(18, 60, 58, 0.04));
+}
+
+.free-week-banner p {
+  margin: 0.25rem 0 0;
+  color: var(--text);
+}
+
+.free-locked-panel {
+  display: grid;
+  gap: 0.6rem;
+  border: 1px dashed rgba(195, 160, 106, 0.65);
+  background: linear-gradient(180deg, rgba(246, 244, 241, 0.92), rgba(195, 160, 106, 0.08));
+}
+
+.free-locked-panel h3 {
+  margin: 0;
+  color: var(--deep);
+}
+
+.free-locked-panel p {
+  margin: 0;
+}
+
+.free-locked-icon {
+  width: 42px;
+  height: 42px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid rgba(195, 160, 106, 0.55);
+  color: var(--deep);
+  background: rgba(195, 160, 106, 0.16);
+}
+
+.free-expired-panel .primary-action {
+  margin-top: 0.25rem;
 }
 
 .video-list {

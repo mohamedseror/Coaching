@@ -1,4 +1,4 @@
-﻿// Client dashboard (route: /dashboard/*).
+// Client dashboard (route: /dashboard/*).
 
 import { useEffect, useState } from 'react';
 import { Activity, Apple, ArrowLeft, BarChart3, Bot, Calendar, Coffee, Dumbbell, FileText, Fish, Flame, ImageIcon, Info, LayoutDashboard, Lock, Plus, RotateCcw, Salad, Send, Shield, Sparkles, Target, UserRound, Utensils, Video } from 'lucide-react';
@@ -11,20 +11,65 @@ import { createNotification } from '../hooks/useNotifications.js';
 import { DailyTrackerComponent } from '../components/DailyTrackerComponent.jsx';
 import { addLocalDays, formatLocalDate, recentLocalDateRange } from '../utils/dateUtils.js';
 import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYTICS_WINDOW_DAYS, chunkArray, buildDailyLogIds, getDailyLogMetricValue, createDailyAnalyticsChart, getCoachAuthoredChart, createProgressSummary } from '../lib/appHelpers.jsx';
+import { canUseFeature, getAccessState, getFreeDaysLeft, resolveAiDailyLimit } from '../lib/access.js';
 import { TransformationCard } from '../components/shared.jsx';
 import { Plot, Settle } from '@lucasmarkes/hairline/react';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
 
+function FreeWeekLockedPanel({ title, note, teaser, onSubscribe, t }) {
+  return (
+    <section className="tool-panel wide free-locked-panel">
+      <div className="free-locked-icon"><Lock size={24} /></div>
+      <h3>{title}</h3>
+      <p>{note}</p>
+      <p>{teaser}</p>
+      <button className="primary-action compact" type="button" onClick={onSubscribe}>
+        <Sparkles size={16} />
+        {t('dashboard.free.subscribeCta', 'Subscribe to continue')}
+      </button>
+    </section>
+  );
+}
+
 export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
   const { user, profile, hasActiveSubscription, isAdmin, resendVerification, refreshProfile } = useAuth();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // A short client tick keeps the countdown and the expired screen in step with
+  // freeEndsAt. Expiry itself is enforced by request.time in rules and by
+  // server time in askAiCoach, not by this timer.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const accessState = getAccessState(profile, nowMs);
+  const isFreeActive = accessState === 'free_active';
+  const isFreeExpired = accessState === 'free_expired';
+  const freeDaysLeft = isFreeActive ? getFreeDaysLeft(profile, nowMs) : 0;
+  const canReadCoachPlan = canUseFeature(profile, 'nutrition_plan', nowMs).ok;
+  const canReadCoachFiles = canUseFeature(profile, 'coach_files', nowMs).ok;
+  const canReadDeepProgress = canUseFeature(profile, 'progress_deep', nowMs).ok;
+  const canReadTransformations = canUseFeature(profile, 'transformations', nowMs).ok;
+  const freeTeaser = t(
+    'dashboard.free.teaser',
+    'Coach Malek builds your plan around your real day: your busy times, when you can train, and the food you actually have.'
+  );
+  const goToPackages = () => {
+    onGo('home');
+    window.setTimeout(() => document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' }), 20);
+  };
+
   const subscriptionExpired = !isAdmin && isSubscriptionExpired(profile);
   const hadPriorSubscription = Boolean(profile?.purchasedPackageId || profile?.purchaseSnapshot);
-  const { items: allVideos } = useFirestoreCollection('videos', fallbackVideos, 24);
+  const canReadVideos = canUseFeature(profile, 'videos_preview', nowMs).ok;
+  const { items: allVideos } = useFirestoreCollection('videos', canReadVideos ? fallbackVideos : [], 24, { freePreviewOnly: isFreeActive, enabled: canReadVideos });
   // Video visibility:
   //  - assignToAll: true  -> every client
   //  - assignedClientIds  -> only the listed clients
   //  - legacy docs (no assignment fields) fall back to the old packageId match
   const videos = isAdmin ? allVideos : allVideos.filter((video) => {
+    if (isFreeActive && video.freePreview !== true) return false;
     if (video.assignToAll) return true;
     if (Array.isArray(video.assignedClientIds)) {
       return user?.uid ? video.assignedClientIds.includes(user.uid) : false;
@@ -61,6 +106,27 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
   const [activeChatId, setActiveChatId] = useState(null);
 
   const aiChatStorageKey = user?.uid ? `elevate-ai-chat:${user.uid}` : null;
+
+  // Live quota from the server-side counter. Active free accounts always show
+  // the one-message cap even if an old aiUsage doc carries a larger limit.
+  useEffect(() => {
+    if (!db || !user?.uid) return undefined;
+    const unsubscribe = onSnapshot(
+      doc(db, 'aiUsage', user.uid),
+      (snapshot) => {
+        const data = snapshot.data() || {};
+        const configured = Number(data.dailyLimit);
+        const dailyLimit = resolveAiDailyLimit(
+          profile,
+          Number.isFinite(configured) && configured > 0 ? configured : 10
+        );
+        const used = data.date === formatLocalDate() ? Number(data.questionsUsed || 0) : 0;
+        setAiUsage({ remaining: Math.max(0, dailyLimit - used), dailyLimit });
+      },
+      (err) => console.warn('Error loading AI quota:', err)
+    );
+    return () => unsubscribe();
+  }, [user?.uid, profile]);
 
   useEffect(() => {
     if (!db || !user?.uid) return undefined;
@@ -161,6 +227,12 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
   // Load User Nutrition Plan & Proposed Plans (live so admin-prepared plans appear immediately after approval)
   useEffect(() => {
     if (!db || !user?.uid) return undefined;
+    if (!canReadCoachPlan) {
+      setAssignedPlan('');
+      setAssignedMeals([]);
+      setLoadingPlan(false);
+      return undefined;
+    }
     setLoadingPlan(true);
     const planRef = doc(db, 'nutritionPlans', user.uid);
     const unsubscribe = onSnapshot(
@@ -182,11 +254,16 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
       }
     );
     return () => unsubscribe();
-  }, [user?.uid]);
+  }, [user?.uid, canReadCoachPlan]);
 
   // Live-sync files the coach shares with this client (rules restrict to own clientId).
   useEffect(() => {
     if (!db || !user?.uid) {
+      setSharedFiles([]);
+      setLoadingFiles(false);
+      return undefined;
+    }
+    if (!canReadCoachFiles) {
       setSharedFiles([]);
       setLoadingFiles(false);
       return undefined;
@@ -207,7 +284,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
       }
     );
     return () => unsubscribe();
-  }, [user?.uid]);
+  }, [user?.uid, canReadCoachFiles]);
 
   // Own payment/subscription requests (owner-readable) for the pre-approval payment step.
   const [myReservations, setMyReservations] = useState([]);
@@ -242,21 +319,31 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
     const unsubscribes = [];
     const { startDate, endDate } = recentLocalDateRange(DAILY_ANALYTICS_WINDOW_DAYS);
 
-    unsubscribes.push(
-      onSnapshot(
-        doc(db, 'progressCharts', user.uid),
-        (snapshot) => setChartData(snapshot.exists() ? snapshot.data() : null),
-        (err) => console.warn('Error loading progress chart:', err)
-      )
-    );
+    // Free accounts get the basic summary from daily logs only. Deep charts
+    // and transformation photos are paid-only and are never queried by them.
+    if (canReadDeepProgress) {
+      unsubscribes.push(
+        onSnapshot(
+          doc(db, 'progressCharts', user.uid),
+          (snapshot) => setChartData(snapshot.exists() ? snapshot.data() : null),
+          (err) => console.warn('Error loading progress chart:', err)
+        )
+      );
+    } else {
+      setChartData(null);
+    }
 
-    unsubscribes.push(
-      onSnapshot(
-        doc(db, 'clientTransformations', user.uid),
-        (snapshot) => setClientTransformation(snapshot.exists() ? snapshot.data() : null),
-        (err) => console.warn('Error loading client transformations:', err)
-      )
-    );
+    if (canReadTransformations) {
+      unsubscribes.push(
+        onSnapshot(
+          doc(db, 'clientTransformations', user.uid),
+          (snapshot) => setClientTransformation(snapshot.exists() ? snapshot.data() : null),
+          (err) => console.warn('Error loading client transformations:', err)
+        )
+      );
+    } else {
+      setClientTransformation(null);
+    }
 
     const logIds = buildDailyLogIds(user.uid, startDate, endDate);
     const logChunks = chunkArray(logIds, 30);
@@ -293,7 +380,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
     return () => {
       unsubscribes.forEach((unsubscribe) => unsubscribe());
     };
-  }, [user?.uid]);
+  }, [user?.uid, canReadDeepProgress, canReadTransformations]);
 
   const weightLogs = dailyLogs
     .filter((log) => getDailyLogMetricValue(log, 'weight') != null)
@@ -318,6 +405,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
   async function handleSubmitProposedPlan(e) {
     e.preventDefault();
     if (!db || !user?.uid || !proposedText.trim()) return;
+    if (!canUseFeature(profile, 'proposed_plan_requests', nowMs).ok) return;
     setSubmittingProposed(true);
     setProposedStatus('');
     try {
@@ -354,6 +442,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
   async function handleSendAiPrompt(e) {
     e.preventDefault();
     if (!aiPrompt.trim() || aiLoading) return;
+    if (!canUseFeature(profile, 'ai_coach', nowMs).ok) return;
     const userMsg = aiPrompt.trim();
     setAiPrompt('');
     setAiMessages((prev) => [...prev, { role: 'user', text: userMsg }]);
@@ -428,12 +517,16 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
           <h1>{t('dashboard.title')}</h1>
           <p>{t('dashboard.subtitle')}</p>
         </div>
-        <span className={`subscription-pill ${hasActiveSubscription ? 'active' : ''}`}>
+        <span className={`subscription-pill ${hasActiveSubscription ? 'active' : isFreeActive ? 'free' : ''}`}>
           {hasActiveSubscription
             ? profile?.packageId
-              ? `${t('dashboard.active')} Â· ${getPackageText(t, profile.packageId, {}, language).name}`
+              ? `${t('dashboard.active')} · ${getPackageText(t, profile.packageId, {}, language).name}`
               : t('dashboard.active')
-            : t('dashboard.inactive')}
+            : isFreeActive
+              ? `${t('dashboard.free.activePill', 'Free week')} · ${freeDaysLeft} ${t('dashboard.free.daysLeft', 'days left')}`
+              : isFreeExpired
+                ? t('dashboard.free.expiredPill', 'Free week ended')
+                : t('dashboard.inactive')}
         </span>
       </div>
 
@@ -453,7 +546,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
           </button>
           {resendStatus && <p className="form-status">{resendStatus}</p>}
         </div>
-      ) : !isAdmin && profile?.accountApproved === false ? (
+      ) : !isAdmin && profile?.accountApproved === false && !isFreeActive ? (
         <div className="verify-panel">
           <Settle
             className="figure-stage figure-stage--sm"
@@ -479,7 +572,40 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
           </button>
           {resendStatus && <p className="form-status">{resendStatus}</p>}
         </div>
-      ) : !isAdmin && (!hasActiveSubscription || subscriptionExpired) ? (
+      ) : isFreeExpired ? (
+        <div className="verify-panel free-expired-panel">
+          <Settle
+            className="figure-stage figure-stage--sm"
+            intensity={0.6}
+            play
+            aria-label={t('dashboard.figureSettleLabel', 'An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears.')}
+          />
+          <h2>{t('dashboard.free.expiredTitle', 'Your free week ended')}</h2>
+          <p>{t('dashboard.free.expiredBody', 'Thanks for trying Elevate with Malek. Subscribe to continue with your coach-built plan, files, and the full training library.')}</p>
+          {myReservations.length > 0 && myReservations[0].status === 'pending' ? (
+            <p className="admin-hint">{t('dashboard.paymentUnderReview', 'Your payment was received and is under review. Your dashboard unlocks as soon as the coach approves it.')}</p>
+          ) : (
+            <button className="primary-action compact" type="button" onClick={goToPackages}>
+              {t('dashboard.free.subscribeCta', 'Subscribe to continue')}
+            </button>
+          )}
+          <button
+            className="switch-button"
+            type="button"
+            onClick={async () => {
+              setResendStatus('');
+              try {
+                await refreshProfile();
+              } catch {
+                setResendStatus(t('auth.errors.generic'));
+              }
+            }}
+          >
+            {t('dashboard.pendingRecheck', 'Check approval status')}
+          </button>
+          {resendStatus && <p className="form-status">{resendStatus}</p>}
+        </div>
+      ) : !isAdmin && !isFreeActive && (!hasActiveSubscription || subscriptionExpired) ? (
         <div className="verify-panel">
           <Settle
             className="figure-stage figure-stage--sm"
@@ -488,7 +614,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
             aria-label={t('dashboard.figureSettleLabel', 'An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears.')}
           />
           <h2>{hadPriorSubscription ? t('dashboard.expiredTitle', 'Subscription ended') : t('dashboard.pendingTitle')}</h2>
-          <p>{hadPriorSubscription ? t('dashboard.expiredBody', 'Your coaching period has ended. Pick a package below to renew â€” your details are saved, just upload the new receipt.') : t('dashboard.pendingBody')}</p>
+          <p>{hadPriorSubscription ? t('dashboard.expiredBody', 'Your coaching period has ended. Pick a package below to renew — your details are saved, just upload the new receipt.') : t('dashboard.pendingBody')}</p>
           {myReservations.length > 0 && myReservations[0].status === 'pending' ? (
             <p className="admin-hint">{t('dashboard.paymentUnderReview', 'Your payment was received and is under review. Your dashboard unlocks as soon as the coach approves it.')}</p>
           ) : (
@@ -554,6 +680,23 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
         />
       ) : (
       <div className="tabbed-dashboard-container">
+        {isFreeActive && (
+          <div className="free-week-banner" role="status">
+            <div>
+              <strong>{t('dashboard.free.bannerTitle', 'Free week is active')}</strong>
+              <p>
+                {freeDaysLeft === 1
+                  ? t('dashboard.free.oneDayLeft', '1 day left in your free week.')
+                  : t('dashboard.free.daysLeftLong', '{{count}} days left in your free week.').replace('{{count}}', String(freeDaysLeft))}
+                {' '}
+                {t('dashboard.free.bannerBody', 'Track your day now, and subscribe when you want the full coach-built plan.')}
+              </p>
+            </div>
+            <button className="primary-action compact" type="button" onClick={goToPackages}>
+              {t('dashboard.free.subscribeCta', 'Subscribe to continue')}
+            </button>
+          </div>
+        )}
         <nav className="dashboard-tabs-bar discrete-tabs" aria-label="Dashboard Tabs">
           {tabsConfig.map(([key, label, icon, accent]) => {
             const isActive = activeTab === key;
@@ -621,8 +764,16 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   <div className="summary-card-icon"><Shield size={20} /></div>
                   <div className="summary-card-content">
                     <span className="summary-label">{t('dashboard.overview.coachingStatus', 'Coaching Status')}</span>
-                    <strong className="status-badge active">{t('dashboard.active', 'Active Client')}</strong>
-                    <span className="summary-sub">{profile?.packageId ? profile.packageId.toUpperCase() : 'MOMENTUM'}</span>
+                    <strong className={`status-badge ${isFreeActive ? 'inactive' : 'active'}`}>
+                      {isFreeActive
+                        ? `${t('dashboard.free.activePill', 'Free week')} · ${freeDaysLeft} ${t('dashboard.free.daysLeft', 'days left')}`
+                        : t('dashboard.active', 'Active Client')}
+                    </strong>
+                    <span className="summary-sub">
+                      {isFreeActive
+                        ? t('dashboard.free.coachingStatusSub', 'Subscribe to unlock your full coaching plan.')
+                        : (profile?.packageId ? profile.packageId.toUpperCase() : 'MOMENTUM')}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -668,11 +819,30 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                 </div>
                 <div className="guide-box">
                   <p><strong>{t('dashboard.nutrition.planStepTitle', 'Coach plan')}</strong> {t('dashboard.nutrition.planStepBody', 'Your assigned nutrition plan reference lives here.')}</p>
-                  <p><strong>{t('dashboard.nutrition.todayStepTitle', 'Daily action')}</strong> {t('dashboard.nutrition.todayStepBody', 'Use Daily Loops to check off what you actually ate and drank â€” targets, consumed, and remaining live there.')}{' '}<button className="quiet-link" type="button" onClick={() => setActiveTab('tracking')}>{t('dashboard.overview.logToday', 'Log Today')}</button></p>
+                  <p><strong>{t('dashboard.nutrition.todayStepTitle', 'Daily action')}</strong> {t('dashboard.nutrition.todayStepBody', 'Use Daily Loops to check off what you actually ate and drank — targets, consumed, and remaining live there.')}{' '}<button className="quiet-link" type="button" onClick={() => setActiveTab('tracking')}>{t('dashboard.overview.logToday', 'Log Today')}</button></p>
                   <p><strong>{t('dashboard.nutrition.progressStepTitle', 'Progress')}</strong> {t('dashboard.nutrition.progressStepBody', 'Your logs become trends in Progress automatically.')}</p>
                 </div>
               </section>
 
+              {isFreeActive ? (
+                <>
+                  <FreeWeekLockedPanel
+                    title={t('dashboard.free.locked.nutritionPlanTitle', 'Your coach-built plan')}
+                    note={t('dashboard.free.locked.nutritionPlanNote', 'A plan shaped around your real week, not a generic template.')}
+                    teaser={freeTeaser}
+                    onSubscribe={goToPackages}
+                    t={t}
+                  />
+                  <FreeWeekLockedPanel
+                    title={t('dashboard.free.locked.planRequestsTitle', 'Plan change requests')}
+                    note={t('dashboard.free.locked.planRequestsNote', 'Tell the coach what to swap when life gets busy, then watch the plan adapt.')}
+                    teaser={freeTeaser}
+                    onSubscribe={goToPackages}
+                    t={t}
+                  />
+                </>
+              ) : (
+              <>
               <section className="tool-panel wide">
                 <div className="panel-title">
                   <Apple size={20} />
@@ -732,6 +902,8 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   {proposedStatus && <p className="form-status" style={{ marginTop: '0.75rem' }}>{proposedStatus}</p>}
                 </form>
               </section>
+              </>
+              )}
             </div>
           )}
 
@@ -759,6 +931,9 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                     {t('dashboard.ai.quotaLabel', 'Daily Quota')}: {aiUsage.remaining} / {aiUsage.dailyLimit} {t('dashboard.ai.left', 'left')}
                   </span>
                 </div>
+                {isFreeActive && (
+                  <p className="admin-hint">{t('dashboard.free.aiNote', 'Free week includes one AI question per day.')}</p>
+                )}
 
                 <div className="result-slot-actions">
                   {aiChats.length > 0 && (
@@ -827,7 +1002,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
             </div>
           )}
 
-          {/* DAILY TRACKING TAB â€” Daily Loops: the single daily nutrition/tracking experience */}
+          {/* DAILY TRACKING TAB — Daily Loops: the single daily nutrition/tracking experience */}
           {activeTab === 'tracking' && (
             <DailyTrackerComponent assignedMeals={assignedMeals} db={db} profile={profile} t={t} user={user} />
           )}
@@ -884,6 +1059,16 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                 </div>
               </section>
 
+              {isFreeActive ? (
+                <FreeWeekLockedPanel
+                  title={t('dashboard.free.locked.progressTitle', 'Deeper progress analytics')}
+                  note={t('dashboard.free.locked.progressNote', 'See the trend behind every check-in once you subscribe.')}
+                  teaser={freeTeaser}
+                  onSubscribe={goToPackages}
+                  t={t}
+                />
+              ) : (
+              <>
               <section className="tool-panel wide">
                 <div className="panel-title">
                   <BarChart3 size={20} />
@@ -915,6 +1100,8 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   <ProgressChart chart={coachAuthoredChart} label={coachAuthoredChart.title || t('dashboard.progressChart')} language={language} t={t} />
                 </section>
               )}
+              </>
+              )}
             </div>
           )}
 
@@ -932,6 +1119,15 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                 </div>
               </section>
 
+              {isFreeActive ? (
+                <FreeWeekLockedPanel
+                  title={t('dashboard.free.locked.photosTitle', 'Transformation photos')}
+                  note={t('dashboard.free.locked.photosNote', 'Your before-and-after story will live here after you subscribe.')}
+                  teaser={freeTeaser}
+                  onSubscribe={goToPackages}
+                  t={t}
+                />
+              ) : (
               <section className="tool-panel wide">
                 <div className="panel-title">
                   <ImageIcon size={20} />
@@ -958,6 +1154,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   </div>
                 )}
               </section>
+              )}
             </div>
           )}
 
@@ -974,6 +1171,15 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                 </div>
               </section>
 
+              {isFreeActive ? (
+                <FreeWeekLockedPanel
+                  title={t('dashboard.free.locked.filesTitle', 'Files from your coach')}
+                  note={t('dashboard.free.locked.filesNote', 'Your coach will share personal files and resources here when you subscribe.')}
+                  teaser={freeTeaser}
+                  onSubscribe={goToPackages}
+                  t={t}
+                />
+              ) : (
               <section className="tool-panel wide">
                 <div className="panel-title">
                   <FileText size={20} />
@@ -985,6 +1191,7 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   <ClientFilesSection files={sharedFiles} isAdmin={false} language={language} t={t} />
                 )}
               </section>
+              )}
             </div>
           )}
 
@@ -1007,22 +1214,39 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
                   <Video size={20} />
                   <h2>{t('dashboard.videos')}</h2>
                 </div>
-                {!isAdmin && !hasActiveSubscription ? (
+                {!isAdmin && !hasActiveSubscription && !isFreeActive ? (
                   <div className="locked-state">
                     <Lock size={24} />
                     <p>{t('dashboard.locked')}</p>
+                    <button className="primary-action compact" type="button" onClick={goToPackages} style={{ marginTop: '0.75rem' }}>
+                      {t('dashboard.free.subscribeCta', 'Subscribe to continue')}
+                    </button>
                   </div>
                 ) : videos.length === 0 ? (
                   <div className="empty-state-box">
                     <Plot className="figure-stage" intensity={0.55} play aria-label={t('dashboard.emptyFigureLabel', 'A bar chart with no data yet.')} />
-                    <p>{t('dashboard.training.noVideos', 'No exercise videos published for this tier yet.')}</p>
+                    <p>{isFreeActive
+                      ? t('dashboard.free.noPreviewVideos', 'No free preview videos yet. Subscribe to unlock the full training library.')
+                      : t('dashboard.training.noVideos', 'No exercise videos published for this tier yet.')}</p>
+                    {isFreeActive && (
+                      <button className="primary-action compact" type="button" onClick={goToPackages} style={{ marginTop: '0.75rem' }}>
+                        {t('dashboard.free.subscribeCta', 'Subscribe to continue')}
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  <div className="video-list">
-                    {videos.map((video) => (
-                      <VideoRow key={video.id} video={video} language={language} watermark={profile?.displayName || user?.email || ''} />
-                    ))}
-                  </div>
+                  <>
+                    {isFreeActive && (
+                      <p className="admin-hint" style={{ marginBottom: '0.75rem' }}>
+                        {t('dashboard.free.videosNote', 'You are viewing the free preview. Subscribe to unlock the full training library.')}
+                      </p>
+                    )}
+                    <div className="video-list">
+                      {videos.map((video) => (
+                        <VideoRow key={video.id} video={video} language={language} watermark={profile?.displayName || user?.email || ''} />
+                      ))}
+                    </div>
+                  </>
                 )}
               </section>
             </div>

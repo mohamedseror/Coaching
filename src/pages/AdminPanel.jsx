@@ -2080,6 +2080,8 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
         packageId: purchaseSnapshot.packageId || reservation.packageId,
         // Payment approval implies account approval (single-step flow stays working).
         accountApproved: true,
+        // Buying during an active free week must grant full access at once.
+        plan: 'paid',
         updatedAt: serverTimestamp()
       };
 
@@ -2944,16 +2946,24 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
 
   async function activateClient(client) {
     if (!db) return;
-    // Free-week accounts must never be flipped to an active paid subscription.
-    if (isFreePlan(client)) {
-      setStatus(t('admin.clientMgmt.freeNoActivate', 'Free-week accounts do not need paid activation. Change the plan to Paid first.'));
+    // Only an ACTIVE free week is protected. A client whose free week already
+    // ended but who paid can still be activated normally; they do not need a
+    // separate plan change first.
+    if (isFreeWeekActive(client)) {
+      setStatus(t('admin.clientMgmt.freeNoActivate', 'This client is still in their active free week. Change the plan to Paid first, then activate.'));
       return;
     }
     const period = getSubscriptionInfo(client);
     const needsFreshPeriod = period.endMs == null || period.endMs <= Date.now();
     const sourcePackage = packages.find((pkg) => pkg.id === (client.packageId || client.purchasedPackageId)) || packages[0];
     const months = period.durationMonths || getPackageDurationMonths(sourcePackage, overrides) || 1;
-    const updates = { subscriptionStatus: 'active', accountApproved: true, updatedAt: serverTimestamp() };
+    const updates = {
+      subscriptionStatus: 'active',
+      accountApproved: true,
+      // The active paid subscription wins over any stale free plan immediately.
+      plan: 'paid',
+      updatedAt: serverTimestamp()
+    };
     if (needsFreshPeriod) {
       // Manual reactivation of an overdue/undated account starts a fresh paid
       // window; otherwise the hourly sweep would flip it back immediately.
@@ -3053,7 +3063,11 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
     return 3;
   };
   const sortedClients = [...filteredClients].sort((a, b) => statusRank(a) - statusRank(b));
-  const pendingClientsCount = clients.filter((c) => c.accountApproved === false || (c.accountApproved !== false && (c.subscriptionStatus || 'pending') === 'pending')).length;
+  // Active free-week clients are not waiting for approval, so they must not be
+  // reported as pending reviews just because their accountApproved flag is false.
+  const pendingClientsCount = clients.filter((c) => !isFreeWeekActive(c) && (
+    c.accountApproved === false || (c.accountApproved !== false && (c.subscriptionStatus || 'pending') === 'pending')
+  )).length;
   const pendingAccountClients = clients.filter((c) => c.accountApproved === false);
 
   const docTime = (item) => item?.createdAt?.seconds || 0;

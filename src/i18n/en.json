@@ -729,7 +729,36 @@
     "projectionTargetReached": "Target reached.",
     "stepsUnit": "steps",
     "emptyFigureLabel": "A bar chart with no data yet: seven flat tabs that lift as the pointer brushes them.",
-    "figureSettleLabel": "An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears."
+    "figureSettleLabel": "An isometric diagram of twelve crooked tiles sliding into a tree as the pointer nears.",
+    "free": {
+      "activePill": "Free week",
+      "expiredPill": "Free week ended",
+      "daysLeft": "days left",
+      "daysLeftLong": "{{count}} days left in your free week.",
+      "oneDayLeft": "1 day left in your free week.",
+      "bannerTitle": "Free week is active",
+      "bannerBody": "Track your day now, and subscribe when you want the full coach-built plan.",
+      "subscribeCta": "Subscribe to continue",
+      "expiredTitle": "Your free week ended",
+      "expiredBody": "Thanks for trying Elevate with Malek. Subscribe to continue with your coach-built plan, files, and the full training library.",
+      "aiNote": "Free week includes one AI question per day.",
+      "videosNote": "You are viewing the free preview. Subscribe to unlock the full training library.",
+      "noPreviewVideos": "No free preview videos yet. Subscribe to unlock the full training library.",
+      "coachingStatusSub": "Subscribe to unlock your full coaching plan.",
+      "teaser": "Coach Malek builds your plan around your real day: your busy times, when you can train, and the food you actually have.",
+      "locked": {
+        "nutritionPlanTitle": "Your coach-built plan",
+        "nutritionPlanNote": "A plan shaped around your real week, not a generic template.",
+        "planRequestsTitle": "Plan change requests",
+        "planRequestsNote": "Tell the coach what to swap when life gets busy, then watch the plan adapt.",
+        "progressTitle": "Deeper progress analytics",
+        "progressNote": "See the trend behind every check-in once you subscribe.",
+        "photosTitle": "Transformation photos",
+        "photosNote": "Your before-and-after story will live here after you subscribe.",
+        "filesTitle": "Files from your coach",
+        "filesNote": "Your coach will share personal files and resources here when you subscribe."
+      }
+    }
   },
   "admin": {
     "title": "Admin Control Center",
@@ -924,7 +953,29 @@
       "pendingAccountTitle": "Account pending approval",
       "pendingApprovalHint": "This client cannot access the full dashboard yet. Prepare their profile, targets, nutrition plan, and package below, then approve. Everything prepared appears immediately after approval — nothing needs re-entering.",
       "pendingApprovalTitle": "Pending approval",
-      "pendingReviewHint": "Clients waiting for approval appear first. Open a pending file, prepare their setup, then approve."
+      "pendingReviewHint": "Clients waiting for approval appear first. Open a pending file, prepare their setup, then approve.",
+      "planTitle": "3. Plan & Free Week",
+      "planTitleHint": "The free week never changes payment or subscription records. It only controls free access.",
+      "currentPlan": "Current Plan",
+      "planFree": "Free week",
+      "planPaid": "Paid / standard",
+      "planLegacy": "Legacy account",
+      "freeTimeLeft": "Free week time",
+      "notApplicable": "N/A",
+      "freeStarted": "Started",
+      "changePlanLabel": "Change plan",
+      "changePlanBtn": "Apply plan",
+      "extendFree7": "Extend free week +7 days",
+      "revokeFree": "Revoke free week now",
+      "confirmRevokeFree": "End this client's free week now?",
+      "freeExtended": "Free week extended.",
+      "freeRevoked": "Free week ended for this client.",
+      "planChangeSuccess": "Plan updated. Payment and subscription records were not changed.",
+      "freeNoActivate": "This client is still in their active free week. Change the plan to Paid first, then activate.",
+      "allPlans": "All plans",
+      "freeActive": "Free · active",
+      "freeEnded": "Free week ended",
+      "manageFreeWeek": "Manage free week (no paid activation needed)"
     },
     "requestsInbox": {
       "title": "Centralized Requests & Inbox",
@@ -1300,7 +1351,9 @@
       "resolved": "Support ticket marked as resolved.",
       "reopened": "Support ticket reopened.",
       "updateFailed": "Failed to update support ticket."
-    }
+    },
+    "videoFreePreview": "Free preview (visible during the free week)",
+    "videoFreePreviewBadge": "Free preview"
   },
   "footer": {
     "tagline": "Online coaching from Egypt, built for honest progress worldwide.",
