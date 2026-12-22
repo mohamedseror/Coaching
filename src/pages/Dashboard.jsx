@@ -16,6 +16,8 @@ import { TransformationCard } from '../components/shared.jsx';
 import { Plot, Settle } from '@lucasmarkes/hairline/react';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
 
+const EMPTY_VIDEOS = Object.freeze([]);
+
 function FreeWeekLockedPanel({ title, note, teaser, onSubscribe, t }) {
   return (
     <section className="tool-panel wide free-locked-panel">
@@ -63,7 +65,12 @@ export function Dashboard({ activeTab: propActiveTab, forceAssessment = false, l
   const subscriptionExpired = !isAdmin && isSubscriptionExpired(profile);
   const hadPriorSubscription = Boolean(profile?.purchasedPackageId || profile?.purchaseSnapshot);
   const canReadVideos = canUseFeature(profile, 'videos_preview', nowMs).ok;
-  const { items: allVideos } = useFirestoreCollection('videos', canReadVideos ? fallbackVideos : [], 24, { freePreviewOnly: isFreeActive, enabled: canReadVideos });
+  const { items: allVideos } = useFirestoreCollection(
+    'videos',
+    canReadVideos ? fallbackVideos : EMPTY_VIDEOS,
+    24,
+    { freePreviewOnly: isFreeActive, enabled: canReadVideos }
+  );
   // Video visibility:
   //  - assignToAll: true  -> every client
   //  - assignedClientIds  -> only the listed clients

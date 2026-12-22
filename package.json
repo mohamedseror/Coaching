@@ -9,6 +9,7 @@
     "preview": "npm run build && wrangler dev",
     "lint": "eslint .",
     "test": "node scripts/test-nutrition-engine.js && node scripts/test-free-tier.js",
+    "test:profile-flow": "node scripts/test-profile-assessment-flow.js",
     "test:rules": "npx --yes --package firebase-tools@13 firebase emulators:exec --only firestore --project free-tier-rules-test \"node scripts/test-firestore-rules.js\"",
     "firebase:deploy": "firebase deploy",
     "deploy": "npm run build && wrangler deploy"
@@ -16,7 +17,7 @@
   "dependencies": {
     "@lucasmarkes/hairline": "^0.5.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "firebase": "^11.1.0",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -25,7 +26,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.47.0",
-    "@firebase/rules-unit-testing": "^4.0.1",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "eslint": "^9.17.0",
     "eslint-plugin-react": "^7.37.2",
     "eslint-plugin-react-hooks": "^5.1.0",

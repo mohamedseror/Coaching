@@ -88,7 +88,11 @@ async function ensureUserProfile(firebaseUser, displayName, contactPhone = '') {
   // Never overwrite an explicit admin decision; legacy docs without the field
   // count as approved only if they already hold an active subscription.
   const accountApproved = existing.accountApproved ?? (existing.subscriptionStatus === 'active' ? true : baseProfile.accountApproved);
-  const packageId = existing.packageId || baseProfile.packageId;
+  // A free-week account intentionally has packageId: null (startFreeWeek clears
+  // the signup Momentum placeholder). Do not use `||` here: restoring the
+  // placeholder on every auth refresh changes a rules-protected field and
+  // causes a permission-denied loop that reopens the assessment wizard.
+  const packageId = existing.packageId !== undefined ? existing.packageId : baseProfile.packageId;
   const photoURL = firebaseUser.photoURL || existing.photoURL || '';
   const resolvedContactPhone = String(contactPhone || firebaseUser.phoneNumber || existing.contactPhone || '').trim();
   const merged = {
@@ -115,7 +119,14 @@ async function ensureUserProfile(firebaseUser, displayName, contactPhone = '') {
     existing.email !== baseProfile.email ||
     (existing.contactPhone || '') !== resolvedContactPhone;
   if (needsWrite) {
-    await setDoc(userRef, { ...merged, updatedAt: serverTimestamp() }, { merge: true });
+    try {
+      await setDoc(userRef, { ...merged, updatedAt: serverTimestamp() }, { merge: true });
+    } catch (error) {
+      // Profile metadata sync is best effort. Never discard the persisted
+      // profile (or block sign-in) because of a denied metadata write.
+      console.warn('Could not sync profile metadata:', error);
+      return existing;
+    }
   }
   return merged;
 }
