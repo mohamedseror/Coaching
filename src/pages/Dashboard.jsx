@@ -11,7 +11,7 @@ import { createNotification } from '../hooks/useNotifications.js';
 import { DailyTrackerComponent } from '../components/DailyTrackerComponent.jsx';
 import { addLocalDays, formatLocalDate, recentLocalDateRange } from '../utils/dateUtils.js';
 import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYTICS_WINDOW_DAYS, chunkArray, buildDailyLogIds, getDailyLogMetricValue, createDailyAnalyticsChart, getCoachAuthoredChart, createProgressSummary } from '../lib/appHelpers.jsx';
-import { canUseFeature, getAccessState, getFreeDaysLeft, hasCompletedProfileAssessment, resolveAiDailyLimit } from '../lib/access.js';
+import { canUseFeature, getAccessState, getFreeDaysLeft, hasCompletedProfileAssessment, hasContactPhone, resolveAiDailyLimit } from '../lib/access.js';
 import { TransformationCard } from '../components/shared.jsx';
 import { Plot, Settle } from '@lucasmarkes/hairline/react';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
@@ -31,7 +31,7 @@ function FreeWeekLockedPanel({ title, note, teaser, onSubscribe, t }) {
   );
 }
 
-export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
+export function Dashboard({ activeTab: propActiveTab, forceAssessment = false, language, onAssessmentComplete, onGo, onRenew, setActiveTab: propSetActiveTab, t }) {
   const { user, profile, hasActiveSubscription, isAdmin, resendVerification, refreshProfile } = useAuth();
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -546,17 +546,19 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
           </button>
           {resendStatus && <p className="form-status">{resendStatus}</p>}
         </div>
-      ) : !isAdmin && !hasCompletedProfileAssessment(profile) ? (
+      ) : !isAdmin && (!hasCompletedProfileAssessment(profile) || (forceAssessment && !hasContactPhone(profile))) ? (
         <OnboardingWizard
           language={language}
           profile={profile}
           t={t}
           userId={user?.uid}
           onComplete={async (updates) => {
+            let savedProfile = profile;
             if (db && user) {
               await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
-              await refreshProfile();
+              savedProfile = await refreshProfile() || { ...profile, ...updates };
             }
+            await onAssessmentComplete?.(savedProfile);
           }}
         />
       ) : !isAdmin && profile?.accountApproved === false && !isFreeActive ? (

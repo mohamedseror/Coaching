@@ -81,6 +81,11 @@ export function hasUsedFreeWeek(profile) {
     || profile?.plan === PLAN_FREE;
 }
 
+/** Mirrors the server-side phone check in startFreeWeek. */
+export function hasContactPhone(profile) {
+  return String(profile?.contactPhone || profile?.phone || '').replace(/\D/g, '').length >= 8;
+}
+
 /**
  * Assessment completion is based on the actual coaching inputs, not only the
  * legacy boolean flag. This keeps old/partially-created accounts from reaching

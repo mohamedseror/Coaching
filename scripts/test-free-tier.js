@@ -108,6 +108,10 @@ assert.strictEqual(client.hasCompletedProfileAssessment(completeAssessment), tru
 assert.strictEqual(client.hasCompletedProfileAssessment({ ...completeAssessment, assessmentSidePhoto: '' }), false);
 assert.strictEqual(client.hasCompletedProfileAssessment({ ...completeAssessment, onboardingCompleted: false }), false);
 assert.strictEqual(client.hasCompletedProfileAssessment({ ...completeAssessment, weight: null }), false);
+assert.strictEqual(client.hasContactPhone({ contactPhone: '+20 100 123 4567' }), true);
+assert.strictEqual(client.hasContactPhone({ phone: '01001234567' }), true);
+assert.strictEqual(client.hasContactPhone({ contactPhone: '12345' }), false);
+assert.strictEqual(client.hasContactPhone({}), false);
 
 // --- Access states and feature gates ---
 assert.strictEqual(client.getAccessState(fresh, NOW), 'none');

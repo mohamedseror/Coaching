@@ -11,6 +11,8 @@ import { SaveButton } from '../components/SaveButton.jsx';
 import { getPackageText, getPackageDurationMonths, getPackageDurationText, toFiniteOrZero, calcPlanMealTotals, calcPlanDayTotals, normalizeProgressChart, formatMetricValue, getMetricProjection, getProjectionCopy, formatPercent, postureOptions, calculateBmrTdee } from '../lib/appHelpers.jsx';
 import { isFreePlan } from '../lib/access.js';
 import { Plot } from '@lucasmarkes/hairline/react';
+import { PhoneInput } from 'react-international-phone';
+import 'react-international-phone/style.css';
 
 export const buildAiWelcomeMessage = (t) => ({
   role: 'assistant',
@@ -551,6 +553,7 @@ export function OnboardingWizard({ language, onComplete, profile, t, userId }) {
   const assignedPackage = packages.find((pkg) => pkg.id === (profile?.packageId || 'momentum')) || packages[1];
   const [form, setForm] = useState({
     displayName: profile?.displayName || '',
+    contactPhone: profile?.contactPhone || profile?.phone || '',
     gender: profile?.gender || 'm',
     age: profile?.age || 25,
     height: profile?.height || 175,
@@ -590,6 +593,9 @@ export function OnboardingWizard({ language, onComplete, profile, t, userId }) {
   const validateProfileStep = () => {
     if (!String(form.displayName || '').trim()) {
       return t('onboarding.nameRequired', 'Please enter your name.');
+    }
+    if (String(form.contactPhone || '').replace(/\D/g, '').length < 8) {
+      return t('onboarding.phoneRequired', 'Please enter your phone number.');
     }
     const age = Number(form.age);
     if (!Number.isFinite(age) || age < 15 || age > 90) {
@@ -705,6 +711,7 @@ export function OnboardingWizard({ language, onComplete, profile, t, userId }) {
       const updates = {
       onboardingCompleted: true,
       displayName: String(form.displayName || '').trim() || profile?.displayName || '',
+      contactPhone: String(form.contactPhone || '').trim(),
       gender: form.gender,
       age: Number(form.age),
       height: Number(form.height),
@@ -776,6 +783,17 @@ export function OnboardingWizard({ language, onComplete, profile, t, userId }) {
             <label className="wide">
               {t('auth.name', 'Name')}
               <input value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder={t('auth.namePlaceholder', 'Your full name')} />
+            </label>
+            <label className="wide">
+              {t('onboarding.phoneLabel', 'Phone number')} *
+              <PhoneInput
+                defaultCountry="eg"
+                value={form.contactPhone}
+                onChange={(value) => setForm({ ...form, contactPhone: value })}
+                enableSearch
+                inputProps={{ required: true, name: 'assessment-phone', autoComplete: 'tel' }}
+              />
+              <span className="field-hint">{t('onboarding.phoneHint', 'Your coach may use this number to contact you about your plan.')}</span>
             </label>
             <label>
               {t('onboarding.gender')}

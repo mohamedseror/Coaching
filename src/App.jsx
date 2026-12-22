@@ -20,7 +20,7 @@ import { NotificationBell } from './components/NotificationBell.jsx';
 
 import { formatEgp, getPackageText, parseRoute, buildRoutePath, timestampToMillis, getPackageDurationMonths, getPackageDurationText, isPackageActive, getActivePackagePromotion, getPackageFriendsOffer, getPromotionCopy, getFriendsOfferCopy, OfferCountdown, OfferSubscriberProgress, createPackageSnapshot, isSubscriptionExpired } from './lib/appHelpers.jsx';
 import { applySeoMeta } from './lib/seo.js';
-import { getFreeDaysLeft, getFreeStartNoticeKey, resolveFreeBannerAction, shouldShowFreeBanner } from './lib/access.js';
+import { getFreeDaysLeft, getFreeStartNoticeKey, hasCompletedProfileAssessment, hasContactPhone, resolveFreeBannerAction, shouldShowFreeBanner } from './lib/access.js';
 import { Settle } from '@lucasmarkes/hairline/react';
 import { Modal, EmMark, Hero, About, Packages, Gallery, HowItWorks, Faq } from './components/shared.jsx';
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
@@ -57,6 +57,13 @@ function App() {
   const [freeBannerNow, setFreeBannerNow] = useState(() => Date.now());
   const [freeBannerNoticeKey, setFreeBannerNoticeKey] = useState('');
   const [freeStartPending, setFreeStartPending] = useState(false);
+  const [freeAssessmentPending, setFreeAssessmentPending] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('elevate.freeAssessmentPending') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [freeBannerDismissed, setFreeBannerDismissed] = useState(() => {
     try {
       return window.sessionStorage.getItem('elevate.freeBannerDismissed') === '1';
@@ -223,6 +230,16 @@ function App() {
     setFreeBannerNoticeKey(decision.reason === 'no_profile' ? 'refresh' : 'generic');
   };
 
+  const setAssessmentPending = (value) => {
+    setFreeAssessmentPending(value);
+    try {
+      if (value) window.sessionStorage.setItem('elevate.freeAssessmentPending', '1');
+      else window.sessionStorage.removeItem('elevate.freeAssessmentPending');
+    } catch {
+      /* private mode — in-memory state still drives the current session */
+    }
+  };
+
   const activateFreeWeek = async (
     latestProfile = profileRef.current,
     latestUser = userRef.current,
@@ -246,11 +263,25 @@ function App() {
       setAuthOpen(true);
       return;
     }
+    // Keep the intent across an email-verification refresh so finishing the
+    // assessment can start the free week without clicking the banner again.
+    setAssessmentPending(true);
+
     if (!latestUser.emailVerified && !latestUser.phoneNumber) {
       setFreeBannerNoticeKey('verifyIdentity');
       return;
     }
 
+    // Name and phone live in the profile assessment, so signup (especially
+    // Google signup) stays frictionless. Send the client there first and start
+    // the free week as soon as the assessment is saved.
+    if (!hasCompletedProfileAssessment(latestProfile) || !hasContactPhone(latestProfile)) {
+      setFreeBannerNoticeKey('');
+      setView('dashboard');
+      return;
+    }
+
+    setAssessmentPending(false);
     setFreeStartPending(true);
     setFreeBannerNoticeKey('');
     let activated = false;
@@ -299,6 +330,12 @@ function App() {
       return;
     }
     followFreeBannerDecision(decision);
+  };
+
+  const finishFreeAssessment = async (assessedProfile) => {
+    if (!freeAssessmentPending) return;
+    setAssessmentPending(false);
+    await activateFreeWeek(assessedProfile || profileRef.current, userRef.current, isAdmin);
   };
 
   const handleAuthSuccess = (signedIn = {}) => {
@@ -438,7 +475,7 @@ function App() {
             </div>
           </main>
         ) : (
-          <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('dashboard.loading')}</p></div></main>}><Dashboard t={t} language={language} onGo={goTo} onRenew={() => startCheckout(profile?.purchasedPackageId || 'momentum')} activeTab={dashboardTab} setActiveTab={setDashboardTab} /></Suspense>
+          <Suspense fallback={<main className="section"><div className="guard-panel"><p>{t('dashboard.loading')}</p></div></main>}><Dashboard t={t} language={language} forceAssessment={freeAssessmentPending} onAssessmentComplete={finishFreeAssessment} onGo={goTo} onRenew={() => startCheckout(profile?.purchasedPackageId || 'momentum')} activeTab={dashboardTab} setActiveTab={setDashboardTab} /></Suspense>
         )
       ) : view === 'admin' ? (
         authLoading ? (
@@ -490,7 +527,6 @@ function App() {
           <AuthSection
             key={authIntent || 'auth'}
             initialMode={authIntent === 'free-week' ? 'signup' : 'login'}
-            freeWeekSignup={authIntent === 'free-week'}
             t={t}
           />
         </Modal>
@@ -1207,7 +1243,7 @@ function GoogleMark({ size = 18 }) {
   );
 }
 
-function AuthSection({ initialMode = 'login', freeWeekSignup = false, t }) {
+function AuthSection({ initialMode = 'login', t }) {
   const auth = useAuth();
   const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
@@ -1291,11 +1327,7 @@ function AuthSection({ initialMode = 'login', freeWeekSignup = false, t }) {
           setError(t('auth.passwordMismatch'));
           return;
         }
-        if (freeWeekSignup && phone.replace(/\D/g, '').length < 8) {
-          setError(t('auth.freeWeekPhoneRequired', 'A phone number is required for the free week.'));
-          return;
-        }
-        await auth.signup(form.name, form.email, form.password, freeWeekSignup ? phone : '');
+        await auth.signup(form.name, form.email, form.password);
       }
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
@@ -1329,11 +1361,7 @@ function AuthSection({ initialMode = 'login', freeWeekSignup = false, t }) {
     setSubmitting(true);
     try {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
-      if (freeWeekSignup && phone.replace(/\D/g, '').length < 8) {
-        setError(t('auth.freeWeekPhoneRequired', 'A phone number is required for the free week.'));
-        return;
-      }
-      await auth.loginWithGoogle(freeWeekSignup ? phone : '');
+      await auth.loginWithGoogle();
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
     } finally {
@@ -1499,19 +1527,6 @@ function AuthSection({ initialMode = 'login', freeWeekSignup = false, t }) {
               <UserRound size={18} />
               <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required autoComplete="name" />
             </span>
-          </label>
-        )}
-        {mode === 'signup' && freeWeekSignup && (
-          <label className="auth-field">
-            <span className="auth-field-label">{t('auth.phoneNumber', 'Phone number')} *</span>
-            <PhoneInput
-              defaultCountry="eg"
-              value={phone}
-              onChange={setPhone}
-              enableSearch
-              inputProps={{ required: true, name: 'free-week-phone', autoComplete: 'tel' }}
-            />
-            <span className="field-hint">{t('auth.freeWeekPhoneHint', 'Required so your coach can contact you during the free week.')}</span>
           </label>
         )}
         <label className="auth-field">
