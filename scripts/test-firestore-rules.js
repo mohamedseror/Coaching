@@ -72,20 +72,40 @@ try {
     freeEndsAt: new Date(Date.now() + 7 * 86400000)
   });
 
-  // Existing paid-content gates stay intact: a free (pending) account still
-  // cannot read coach-built plans; an active paid account still can.
+  // Existing paid-content gates stay intact: a pending account still cannot
+  // read coach-built plans; an active paid account still can.
+  await seed('pending-plan-client');
   await seed('paid-client', { subscriptionStatus: 'active', accountApproved: true });
   await testEnv.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), 'nutritionPlans', 'free-client'), { body: 'coach plan' });
+    await setDoc(doc(context.firestore(), 'nutritionPlans', 'pending-plan-client'), { body: 'coach plan' });
     await setDoc(doc(context.firestore(), 'nutritionPlans', 'paid-client'), { body: 'coach plan' });
+    await setDoc(doc(context.firestore(), 'users', 'free-plan-client'), {
+      ...baseUser,
+      plan: 'free',
+      freeEndsAt: new Date(Date.now() + 5 * 86400000)
+    });
+    await setDoc(doc(context.firestore(), 'nutritionPlans', 'free-plan-client'), { body: 'free coach plan' });
+    await setDoc(doc(context.firestore(), 'users', 'expired-plan-client'), {
+      ...baseUser,
+      plan: 'free',
+      freeEndsAt: new Date(Date.now() - 86400000)
+    });
+    await setDoc(doc(context.firestore(), 'nutritionPlans', 'expired-plan-client'), { body: 'expired coach plan' });
   });
   await assert.rejects(
-    getDoc(doc(authed(uid).firestore(), 'nutritionPlans', uid)),
+    getDoc(doc(authed('pending-plan-client').firestore(), 'nutritionPlans', 'pending-plan-client')),
     /permission-denied/i,
-    'Free account must not read coach nutrition plan'
+    'Pending account must not read coach nutrition plan'
   );
   const paidPlan = await getDoc(doc(authed('paid-client').firestore(), 'nutritionPlans', 'paid-client'));
   assert.strictEqual(paidPlan.exists(), true, 'Paid account keeps access');
+  const freePlan = await getDoc(doc(authed('free-plan-client').firestore(), 'nutritionPlans', 'free-plan-client'));
+  assert.strictEqual(freePlan.exists(), true, 'Active free account can read its coach-built plan');
+  await assert.rejects(
+    getDoc(doc(authed('expired-plan-client').firestore(), 'nutritionPlans', 'expired-plan-client')),
+    /permission-denied/i,
+    'Expired free account must not read coach-built plan'
+  );
 
   // Daily tracking stays available to the free account (already owner-only).
   await testEnv.withSecurityRulesDisabled(async (context) => {

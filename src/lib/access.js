@@ -23,12 +23,12 @@ export const FREE_FEATURES = Object.freeze({
   basicNotifications: true,
   dailyTracking: true,
   progressBasicSummary: true,
+  nutritionPlanFromCoach: true,
   aiCoachLimited: true,
   freePreviewVideos: true
 });
 
 export const LOCKED_FOR_FREE = Object.freeze({
-  nutritionPlanFromCoach: true,
   proposedPlanRequests: true,
   coachFiles: true,
   clientTransformations: true,
@@ -248,6 +248,7 @@ export function canUseFeature(profile, feature, nowMs = Date.now()) {
     if (feature === 'onboarding') return { ok: true, reason: 'free' };
     if (feature === 'notifications') return { ok: true, reason: 'free' };
     if (feature === 'progress_basic') return { ok: true, reason: 'free' };
+    if (feature === 'nutrition_plan') return { ok: true, reason: 'free' };
     if (feature === 'ai_coach') return { ok: true, reason: 'free_limited' };
     if (feature === 'videos_preview') return { ok: true, reason: 'free_limited' };
     return { ok: false, reason: 'free_locked' };

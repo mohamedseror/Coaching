@@ -835,13 +835,34 @@ export function Dashboard({ activeTab: propActiveTab, forceAssessment = false, l
 
               {isFreeActive ? (
                 <>
-                  <FreeWeekLockedPanel
-                    title={t('dashboard.free.locked.nutritionPlanTitle', 'Your coach-built plan')}
-                    note={t('dashboard.free.locked.nutritionPlanNote', 'A plan shaped around your real week, not a generic template.')}
-                    teaser={freeTeaser}
-                    onSubscribe={goToPackages}
-                    t={t}
-                  />
+                  <section className="tool-panel wide">
+                    <div className="panel-title">
+                      <Apple size={20} />
+                      <h2>{t('dashboard.free.locked.nutritionPlanTitle', 'Your coach-built plan')}</h2>
+                    </div>
+                    {loadingPlan ? (
+                      <p className="admin-hint">{t('dashboard.loading', 'Loading plan...')}</p>
+                    ) : assignedMeals.length > 0 || assignedPlan ? (
+                      <div className="assigned-plan-display">
+                        {assignedMeals.length > 0 && (
+                          <AssignedPlanMeals meals={assignedMeals} t={t} />
+                        )}
+                        {assignedPlan && (
+                          <pre className="markdown-plan-text">{assignedPlan}</pre>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="empty-state-box nutrition-empty-state">
+                        <p>{t('dashboard.nutrition.noPlanAssigned', 'No active meal plan assigned yet. Coach Malek will publish your custom plan shortly!')}</p>
+                        <ul className="meal-slot-row" aria-hidden="true">
+                          <li className="meal-slot"><Coffee size={15} /><span>{t('dashboard.nutrition.emptySlotsBreakfast', 'Breakfast')}</span></li>
+                          <li className="meal-slot"><Salad size={15} /><span>{t('dashboard.nutrition.emptySlotsLunch', 'Lunch')}</span></li>
+                          <li className="meal-slot"><Fish size={15} /><span>{t('dashboard.nutrition.emptySlotsDinner', 'Dinner')}</span></li>
+                        </ul>
+                        <p className="meal-slot-hint">{t('dashboard.nutrition.emptySlotsHint', 'Your meals land here once the plan goes live.')}</p>
+                      </div>
+                    )}
+                  </section>
                   <FreeWeekLockedPanel
                     title={t('dashboard.free.locked.planRequestsTitle', 'Plan change requests')}
                     note={t('dashboard.free.locked.planRequestsNote', 'Tell the coach what to swap when life gets busy, then watch the plan adapt.')}

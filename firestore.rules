@@ -193,7 +193,12 @@ service cloud.firestore {
     }
 
     match /nutritionPlans/{planId} {
-      allow read: if isAdmin() || (signedIn() && planId == request.auth.uid && hasApprovedSubscription());
+      // The assigned coach-built plan is part of the Free Week experience.
+      // Plan-change requests and coach files remain paid-only below.
+      allow read: if isAdmin() || (
+        signedIn() && planId == request.auth.uid &&
+        (hasApprovedSubscription() || isActiveFreeUser())
+      );
       allow create: if isAdmin();
       allow update, delete: if isAdmin();
     }

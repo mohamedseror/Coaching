@@ -127,7 +127,8 @@ assert.strictEqual(client.canUseFeature(freeActive, 'notifications', NOW).ok, tr
 assert.strictEqual(client.canUseFeature(freeActive, 'progress_basic', NOW).ok, true);
 assert.strictEqual(client.canUseFeature(freeActive, 'ai_coach', NOW).reason, 'free_limited');
 assert.strictEqual(client.canUseFeature(freeActive, 'videos_preview', NOW).ok, true);
-assert.strictEqual(client.canUseFeature(freeActive, 'nutrition_plan', NOW).reason, 'free_locked');
+assert.strictEqual(client.canUseFeature(freeActive, 'nutrition_plan', NOW).reason, 'free');
+assert.strictEqual(server.canUseFeature(freeActive, 'nutrition_plan', NOW).reason, 'free');
 assert.strictEqual(client.canUseFeature(freeActive, 'coach_files', NOW).reason, 'free_locked');
 assert.strictEqual(client.canUseFeature(freeActive, 'transformations', NOW).reason, 'free_locked');
 assert.strictEqual(client.canUseFeature(freeActive, 'progress_deep', NOW).reason, 'free_locked');
