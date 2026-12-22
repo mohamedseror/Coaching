@@ -223,9 +223,10 @@ assert.strictEqual(server.canUseFeature(expiredFreePaidThenActivated, 'videos_pr
 // --- Fields written by startFreeWeek ---
 const fields = server.buildFreeWeekFields(NOW);
 assert.strictEqual(fields.plan, 'free');
+assert.strictEqual(fields.packageId, null);
 assert.strictEqual(fields.freeEndsAt.getTime() - fields.freeStartedAt.getTime(), 7 * DAY);
 assert.strictEqual(fields.freeStartedAt.getTime(), NOW);
-assert.strictEqual(Object.keys(fields).length, 3, 'No payment/subscription fields may be written');
+assert.strictEqual(Object.keys(fields).length, 4, 'No payment/subscription fields may be written');
 
 // --- Static guards on the backend + rules (no accidental scope creep) ---
 const rules = readFileSync(resolve(root, 'firestore.rules'), 'utf8');

@@ -141,6 +141,9 @@ function canStartFreeWeek(profile) {
 function buildFreeWeekFields(nowMs = Date.now()) {
   return {
     plan: PLAN_FREE,
+    // A free week is not a paid package. Clear the signup-time Momentum
+    // placeholder so admin views cannot report a false 3-month subscription.
+    packageId: null,
     freeStartedAt: new Date(nowMs),
     freeEndsAt: new Date(nowMs + FREE_WEEK_DAYS * MS_PER_DAY)
   };
