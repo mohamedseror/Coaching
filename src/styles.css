@@ -4021,6 +4021,32 @@ textarea:focus {
   background: rgba(195, 160, 106, 0.16);
 }
 
+:root[data-theme='dark'] .free-locked-panel {
+  border-color: rgba(216, 183, 92, 0.42);
+}
+
+:root[data-theme='dark'] .free-locked-icon {
+  border-color: rgba(216, 183, 92, 0.5);
+  color: var(--on-dark);
+  background: rgba(216, 183, 92, 0.14);
+}
+
+:root[data-theme='dark'] .free-week-banner .primary-action,
+:root[data-theme='dark'] .free-locked-panel .primary-action {
+  border-color: var(--on-dark);
+  background: var(--on-dark);
+  color: var(--on-light);
+}
+
+:root[data-theme='dark'] .free-week-banner .primary-action:hover,
+:root[data-theme='dark'] .free-locked-panel .primary-action:hover {
+  background: #ffffff;
+}
+
+:root[data-theme='dark'] .locked-state {
+  border-color: rgba(216, 183, 92, 0.35);
+}
+
 .free-expired-panel .primary-action {
   margin-top: 0.25rem;
 }
