@@ -9,6 +9,7 @@ import { packages } from '../data/content.js';
 import { usePackageOverrides, useStorageUrl } from '../hooks/useFirestoreCollection.js';
 import { SaveButton } from '../components/SaveButton.jsx';
 import { getPackageText, getPackageDurationMonths, getPackageDurationText, toFiniteOrZero, calcPlanMealTotals, calcPlanDayTotals, normalizeProgressChart, formatMetricValue, getMetricProjection, getProjectionCopy, formatPercent, postureOptions, calculateBmrTdee } from '../lib/appHelpers.jsx';
+import { isFreePlan } from '../lib/access.js';
 import { Plot } from '@lucasmarkes/hairline/react';
 
 export const buildAiWelcomeMessage = (t) => ({
@@ -746,8 +747,16 @@ export function OnboardingWizard({ language, onComplete, profile, t, userId }) {
             <div className="summary-card-icon"><CircleDollarSign size={20} /></div>
             <div className="summary-card-content">
               <span className="summary-label">{t('onboarding.packageLabel', 'Your package')}</span>
-              <strong>{getPackageText(t, assignedPackage.id, packageOverrides, language || 'en').name}</strong>
-              <span className="summary-sub">{getPackageDurationText(getPackageDurationMonths(assignedPackage, packageOverrides), t)}</span>
+              <strong>
+                {isFreePlan(profile)
+                  ? t('dashboard.free.activePill', 'Free week')
+                  : getPackageText(t, assignedPackage.id, packageOverrides, language || 'en').name}
+              </strong>
+              <span className="summary-sub">
+                {isFreePlan(profile)
+                  ? t('onboarding.freeWeekDuration', '7 days')
+                  : getPackageDurationText(getPackageDurationMonths(assignedPackage, packageOverrides), t)}
+              </span>
             </div>
           </div>
         </div>

@@ -490,6 +490,7 @@ function App() {
           <AuthSection
             key={authIntent || 'auth'}
             initialMode={authIntent === 'free-week' ? 'signup' : 'login'}
+            freeWeekSignup={authIntent === 'free-week'}
             t={t}
           />
         </Modal>
@@ -1206,7 +1207,7 @@ function GoogleMark({ size = 18 }) {
   );
 }
 
-function AuthSection({ initialMode = 'login', t }) {
+function AuthSection({ initialMode = 'login', freeWeekSignup = false, t }) {
   const auth = useAuth();
   const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
@@ -1290,7 +1291,11 @@ function AuthSection({ initialMode = 'login', t }) {
           setError(t('auth.passwordMismatch'));
           return;
         }
-        await auth.signup(form.name, form.email, form.password);
+        if (freeWeekSignup && phone.replace(/\D/g, '').length < 8) {
+          setError(t('auth.freeWeekPhoneRequired', 'A phone number is required for the free week.'));
+          return;
+        }
+        await auth.signup(form.name, form.email, form.password, freeWeekSignup ? phone : '');
       }
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
@@ -1324,7 +1329,11 @@ function AuthSection({ initialMode = 'login', t }) {
     setSubmitting(true);
     try {
       if (!auth.configured) throw new Error(t('auth.configMissing'));
-      await auth.loginWithGoogle();
+      if (freeWeekSignup && phone.replace(/\D/g, '').length < 8) {
+        setError(t('auth.freeWeekPhoneRequired', 'A phone number is required for the free week.'));
+        return;
+      }
+      await auth.loginWithGoogle(freeWeekSignup ? phone : '');
     } catch (err) {
       setError(err.code ? friendlyAuthError(err, t) : err.message);
     } finally {
@@ -1490,6 +1499,19 @@ function AuthSection({ initialMode = 'login', t }) {
               <UserRound size={18} />
               <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required autoComplete="name" />
             </span>
+          </label>
+        )}
+        {mode === 'signup' && freeWeekSignup && (
+          <label className="auth-field">
+            <span className="auth-field-label">{t('auth.phoneNumber', 'Phone number')} *</span>
+            <PhoneInput
+              defaultCountry="eg"
+              value={phone}
+              onChange={setPhone}
+              enableSearch
+              inputProps={{ required: true, name: 'free-week-phone', autoComplete: 'tel' }}
+            />
+            <span className="field-hint">{t('auth.freeWeekPhoneHint', 'Required so your coach can contact you during the free week.')}</span>
           </label>
         )}
         <label className="auth-field">

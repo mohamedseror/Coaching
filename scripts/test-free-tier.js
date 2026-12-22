@@ -89,6 +89,26 @@ assert.strictEqual(server.isFreeWeekActive({ plan: 'paid', freeEndsAt: NOW + DAY
 assert.strictEqual(client.getFreeDaysLeft(freeActive, NOW), 5);
 assert.strictEqual(client.getFreeDaysLeft(freeEnded, NOW), 0);
 
+// --- Assessment gate: the boolean alone is not enough ---
+const completeAssessment = {
+  ...freeActive,
+  onboardingCompleted: true,
+  displayName: 'Mohamed',
+  gender: 'm',
+  age: 25,
+  height: 175,
+  weight: 80,
+  targetWeight: 72,
+  activityLevel: 1.375,
+  mainGoal: 'lose_fat',
+  assessmentFrontPhoto: 'https://res.cloudinary.com/example/front.jpg',
+  assessmentSidePhoto: 'https://res.cloudinary.com/example/side.jpg'
+};
+assert.strictEqual(client.hasCompletedProfileAssessment(completeAssessment), true);
+assert.strictEqual(client.hasCompletedProfileAssessment({ ...completeAssessment, assessmentSidePhoto: '' }), false);
+assert.strictEqual(client.hasCompletedProfileAssessment({ ...completeAssessment, onboardingCompleted: false }), false);
+assert.strictEqual(client.hasCompletedProfileAssessment({ ...completeAssessment, weight: null }), false);
+
 // --- Access states and feature gates ---
 assert.strictEqual(client.getAccessState(fresh, NOW), 'none');
 assert.strictEqual(client.getAccessState(legacyPaid, NOW), 'paid_active');

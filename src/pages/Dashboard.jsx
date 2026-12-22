@@ -11,7 +11,7 @@ import { createNotification } from '../hooks/useNotifications.js';
 import { DailyTrackerComponent } from '../components/DailyTrackerComponent.jsx';
 import { addLocalDays, formatLocalDate, recentLocalDateRange } from '../utils/dateUtils.js';
 import { getPackageText, isSubscriptionExpired, normalizePlanMeals, DAILY_ANALYTICS_WINDOW_DAYS, chunkArray, buildDailyLogIds, getDailyLogMetricValue, createDailyAnalyticsChart, getCoachAuthoredChart, createProgressSummary } from '../lib/appHelpers.jsx';
-import { canUseFeature, getAccessState, getFreeDaysLeft, resolveAiDailyLimit } from '../lib/access.js';
+import { canUseFeature, getAccessState, getFreeDaysLeft, hasCompletedProfileAssessment, resolveAiDailyLimit } from '../lib/access.js';
 import { TransformationCard } from '../components/shared.jsx';
 import { Plot, Settle } from '@lucasmarkes/hairline/react';
 import { buildAiWelcomeMessage, AssignedPlanMeals, ClientFilesSection, VideoRow, ProgressChart, ProgressSummaryCards, OnboardingWizard } from '../components/sharedClient.jsx';
@@ -546,6 +546,19 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
           </button>
           {resendStatus && <p className="form-status">{resendStatus}</p>}
         </div>
+      ) : !isAdmin && !hasCompletedProfileAssessment(profile) ? (
+        <OnboardingWizard
+          language={language}
+          profile={profile}
+          t={t}
+          userId={user?.uid}
+          onComplete={async (updates) => {
+            if (db && user) {
+              await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
+              await refreshProfile();
+            }
+          }}
+        />
       ) : !isAdmin && profile?.accountApproved === false && !isFreeActive ? (
         <div className="verify-panel">
           <Settle
@@ -665,19 +678,6 @@ export function Dashboard({ activeTab: propActiveTab, language, onGo, onRenew, s
           </button>
           {resendStatus && <p className="form-status">{resendStatus}</p>}
         </div>
-      ) : !profile?.onboardingCompleted ? (
-        <OnboardingWizard
-          language={language}
-          profile={profile}
-          t={t}
-          userId={user?.uid}
-          onComplete={async (updates) => {
-            if (db && user) {
-              await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
-              await refreshProfile();
-            }
-          }}
-        />
       ) : (
       <div className="tabbed-dashboard-container">
         {isFreeActive && (

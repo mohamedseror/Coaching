@@ -81,6 +81,19 @@ export function hasUsedFreeWeek(profile) {
     || profile?.plan === PLAN_FREE;
 }
 
+/**
+ * Assessment completion is based on the actual coaching inputs, not only the
+ * legacy boolean flag. This keeps old/partially-created accounts from reaching
+ * the dashboard without the measurements and photos the coach needs.
+ */
+export function hasCompletedProfileAssessment(profile) {
+  if (!profile?.onboardingCompleted) return false;
+  const requiredText = ['displayName', 'gender', 'mainGoal', 'assessmentFrontPhoto', 'assessmentSidePhoto'];
+  if (requiredText.some((key) => !String(profile[key] || '').trim())) return false;
+  const requiredNumbers = ['age', 'height', 'weight', 'targetWeight', 'activityLevel'];
+  return requiredNumbers.every((key) => Number.isFinite(Number(profile[key])) && Number(profile[key]) > 0);
+}
+
 export function hasEverHadPaidSubscription(profile) {
   if (!profile) return false;
   if (profile.purchasedAt) return true;
@@ -215,6 +228,7 @@ export function getFreeStartNoticeKey(error) {
   if (code.includes('not-found')) return 'refresh';
   if (code.includes('failed-precondition') || code.includes('already-exists')) {
     if (/verif/i.test(message)) return 'verifyIdentity';
+    if (/phone/i.test(message)) return 'phoneRequired';
     if (/free week|subscription/i.test(message)) return 'unavailable';
   }
   return 'generic';

@@ -3885,14 +3885,15 @@ export function AdminPanel({ activeTab: propActiveTab, language, onGo, onLanguag
                     </div>
                     <div className="overview-summary-grid">
                       <div className="summary-card">
-                        <span className="summary-label">Name & Email</span>
+                        <span className="summary-label">Name, Email & Phone</span>
                         <strong>{clientObj.displayName}</strong>
                         <span className="summary-sub">{clientObj.email}</span>
+                        <span className="summary-sub">{clientObj.contactPhone || 'No phone number saved'}</span>
                       </div>
                       <div className="summary-card">
                         <span className="summary-label">Current Active Package</span>
-                        <strong>{clientObj.packageId ? clientObj.packageId.toUpperCase() : 'MOMENTUM'}</strong>
-                        <span className="summary-sub">Status: {clientObj.subscriptionStatus || 'pending'}</span>
+                        <strong>{isFreePlan(clientObj) ? 'FREE WEEK' : (clientObj.packageId ? clientObj.packageId.toUpperCase() : 'MOMENTUM')}</strong>
+                        <span className="summary-sub">Status: {isFreePlan(clientObj) ? 'Free week' : (clientObj.subscriptionStatus || 'pending')}</span>
                       </div>
                       <div className="summary-card">
                         <span className="summary-label">Target Calories</span>

@@ -41,7 +41,7 @@ const isAdminEmail = (email) => {
   return Boolean(normalized && normalizedAdminEmails.has(normalized));
 };
 
-async function ensureUserProfile(firebaseUser, displayName) {
+async function ensureUserProfile(firebaseUser, displayName, contactPhone = '') {
   if (!db || !firebaseUser) return null;
   const userRef = doc(db, 'users', firebaseUser.uid);
   const snapshot = await getDoc(userRef);
@@ -58,7 +58,7 @@ async function ensureUserProfile(firebaseUser, displayName) {
   };
 
   if (!snapshot.exists()) {
-    await setDoc(userRef, { ...baseProfile, createdAt: serverTimestamp() });
+    await setDoc(userRef, { ...baseProfile, contactPhone: String(contactPhone || firebaseUser.phoneNumber || '').trim(), createdAt: serverTimestamp() });
     if (!adminAccount) {
       await createNotification({
         id: `new_client_${firebaseUser.uid}`,
@@ -90,6 +90,7 @@ async function ensureUserProfile(firebaseUser, displayName) {
   const accountApproved = existing.accountApproved ?? (existing.subscriptionStatus === 'active' ? true : baseProfile.accountApproved);
   const packageId = existing.packageId || baseProfile.packageId;
   const photoURL = firebaseUser.photoURL || existing.photoURL || '';
+  const resolvedContactPhone = String(contactPhone || firebaseUser.phoneNumber || existing.contactPhone || '').trim();
   const merged = {
     ...existing,
     ...baseProfile,
@@ -98,7 +99,8 @@ async function ensureUserProfile(firebaseUser, displayName) {
     subscriptionStatus,
     accountApproved,
     packageId,
-    photoURL
+    photoURL,
+    contactPhone: resolvedContactPhone
   };
   // Only pay for a write when something actually changed. Previously every
   // single auth state change rewrote the doc (extra round-trip before the
@@ -110,7 +112,8 @@ async function ensureUserProfile(firebaseUser, displayName) {
     existing.accountApproved !== accountApproved ||
     existing.packageId !== packageId ||
     (existing.photoURL || '') !== photoURL ||
-    existing.email !== baseProfile.email;
+    existing.email !== baseProfile.email ||
+    (existing.contactPhone || '') !== resolvedContactPhone;
   if (needsWrite) {
     await setDoc(userRef, { ...merged, updatedAt: serverTimestamp() }, { merge: true });
   }
@@ -181,7 +184,7 @@ export function AuthProvider({ children }) {
         const credentials = await signInWithEmailAndPassword(auth, cleanEmail, password);
         return credentials.user;
       },
-      async signup(name, email, password) {
+      async signup(name, email, password, contactPhone = '') {
         setAuthError('');
         const credentials = await createUserWithEmailAndPassword(auth, email, password);
         await updateProfile(credentials.user, { displayName: name });
@@ -190,7 +193,7 @@ export function AuthProvider({ children }) {
         } catch {
           // Non-fatal: account is still created even if the verification email fails to send.
         }
-        const profileData = await ensureUserProfile(credentials.user, name);
+        const profileData = await ensureUserProfile(credentials.user, name, contactPhone);
         setProfile(profileData);
         return credentials.user;
       },
@@ -204,10 +207,10 @@ export function AuthProvider({ children }) {
         await sendPasswordResetEmail(auth, email);
       },
 
-      async loginWithGoogle() {
+      async loginWithGoogle(contactPhone = '') {
         setAuthError('');
         const credentials = await signInWithPopup(auth, googleProvider);
-        const profileData = await ensureUserProfile(credentials.user);
+        const profileData = await ensureUserProfile(credentials.user, '', contactPhone);
         setProfile(profileData);
         return credentials.user;
       },
@@ -223,7 +226,8 @@ export function AuthProvider({ children }) {
         const credentials = await confirmation.confirm(code);
         const profileData = await ensureUserProfile(
           credentials.user,
-          (displayName || '').trim() || credentials.user.phoneNumber
+          (displayName || '').trim() || credentials.user.phoneNumber,
+          credentials.user.phoneNumber
         );
         setProfile(profileData);
         return credentials.user;

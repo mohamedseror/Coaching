@@ -50,6 +50,7 @@
     },
     "notice": {
       "verifyIdentity": "Confirm your email or sign in by phone, then press the button again to activate.",
+      "phoneRequired": "Add a phone number so your coach can contact you during the free week.",
       "notAllowed": "The free week is not available for this account. Your dashboard is ready as it is.",
       "refresh": "Refresh the page and try again.",
       "unavailable": "The free week is not available for this account right now.",

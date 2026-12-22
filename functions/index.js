@@ -173,6 +173,10 @@ exports.startFreeWeek = onCall({ cors: ALLOWED_ORIGINS }, async (request) => {
       throw new HttpsError('not-found', 'Please refresh and try again.');
     }
     const data = snap.data() || {};
+    const contactPhone = String(data.contactPhone || data.phone || '').trim();
+    if (contactPhone.replace(/\D/g, '').length < 8) {
+      throw new HttpsError('failed-precondition', 'A phone number is required before starting the free week.');
+    }
     const decision = freeTier.canStartFreeWeek({
       ...data,
       // Refuse allowlisted admin emails too, even if a doc was flipped to client.
