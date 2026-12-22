@@ -3669,7 +3669,7 @@ textarea:focus {
 .subscription-pill.free {
   background: rgba(195, 160, 106, 0.18);
   border-color: rgba(195, 160, 106, 0.55);
-  color: var(--deep);
+  color: #fff;
 }
 
 .dashboard-grid,
